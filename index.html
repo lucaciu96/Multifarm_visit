@@ -48,6 +48,7 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 .saved.show{opacity:1}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex}
 .modal{background:var(--card);margin:auto;border-radius:14px;padding:18px;max-width:520px;width:calc(100% - 32px)}
+@media print{@page{size:A4;margin:12mm}body{background:#fff;font-size:10pt}.top,.noprint,.fab,.saved{display:none!important}main{max-width:none;padding:0}.card{break-inside:avoid;border-color:#999}}
 </style>
 </head>
 <body>
@@ -55,7 +56,7 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 <div class="saved" id="saved">Salvato</div>
 <script>
 'use strict';
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -66,9 +67,9 @@ let tmr; function toast(m = 'Salvato') { const el = $('#saved'); el.textContent 
 // ---------- storage
 // 'classyfarm' = database dell'app ClassyFarm (stessa origine): anagrafica aziende condivisa + valutazioni (sola lettura qui).
 // 'multifarm'  = visite e impostazioni di questa app.
-function openDb(name, stores) {
+function openDb(name, stores, ver = 1) {
   return new Promise(res => {
-    let req; try { req = indexedDB.open(name, 1); } catch (e) { return res(null); }
+    let req; try { req = indexedDB.open(name, ver); } catch (e) { return res(null); }
     req.onupgradeneeded = () => { for (const s of stores) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, {keyPath: 'id'}); };
     req.onsuccess = () => res(req.result); req.onerror = () => res(null);
   });
@@ -81,14 +82,16 @@ function store(db, name) {
     del: id => db ? new Promise((res, rej) => { const t = db.transaction(name, 'readwrite'); t.objectStore(name).delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); }) : (delete (mem[name] || {})[id], Promise.resolve()),
   };
 }
-let FARMS, EVALS, VISITS, SETS;
+let FARMS, EVALS, VISITS, SETS, FOTO;
 const S = {farms: [], evals: [], visits: [], settings: {id: 'main', sun: false}, q: ''};
 async function loadAll() {
   const cf = await openDb('classyfarm', ['farms', 'evals', 'settings']);
-  const mf = await openDb('multifarm', ['visits', 'settings']);
-  FARMS = store(cf, 'farms'); EVALS = store(cf, 'evals'); VISITS = store(mf, 'visits'); SETS = store(mf, 'settings');
+  const mf = await openDb('multifarm', ['visits', 'settings', 'foto'], 2);
+  FARMS = store(cf, 'farms'); EVALS = store(cf, 'evals'); VISITS = store(mf, 'visits'); SETS = store(mf, 'settings'); FOTO = store(mf, 'foto');
+  FOTO.get = id => mf ? new Promise(res => { const r = mf.transaction('foto').objectStore('foto').get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }) : Promise.resolve((mem.foto || {})[id]);
   [S.farms, S.evals, S.visits] = await Promise.all([FARMS.all(), EVALS.all(), VISITS.all()]);
-  const st = (await SETS.all()).find(x => x.id === 'main'); if (st) Object.assign(S.settings, st);
+  const sets = await SETS.all(); const st = sets.find(x => x.id === 'main'); if (st) Object.assign(S.settings, st);
+  S.imgkey = (sets.find(x => x.id === 'imgkey') || {}).k || null;
   if (!cf || !mf) S.noDb = true;
   applySettings();
 }
@@ -98,6 +101,29 @@ const visitById = id => S.visits.find(v => v.id === id);
 async function saveFarm(f) { f.updatedAt = Date.now(); if (!farmById(f.id)) S.farms.push(f); await FARMS.put(f); }
 async function saveVisit(v) { v.updatedAt = Date.now(); if (!visitById(v.id)) S.visits.push(v); await VISITS.put(v); }
 async function saveSettings() { await SETS.put(S.settings); applySettings(); }
+
+// ---------- foto (ridimensionate a 1600 px, salvate nel tablet)
+async function addPhoto(file, meta) {
+  const bmp = await createImageBitmap(file); const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.75));
+  const f = {id: uid(), blob, createdAt: Date.now(), ...meta}; await FOTO.put(f); return f;
+}
+const photoUrls = {};
+async function photoUrl(id) { if (photoUrls[id]) return photoUrls[id]; const f = await FOTO.get(id); return f ? (photoUrls[id] = URL.createObjectURL(f.blob)) : ''; }
+function showImage(src, caption) {
+  const ov = document.createElement('div'); ov.className = 'ov'; ov.style.flexDirection = 'column'; ov.style.overflow = 'auto';
+  ov.innerHTML = `<div class="modal" style="max-width:900px"><img src="${src}" style="width:100%;border-radius:8px">${caption ? `<div class="mut" style="margin-top:8px">${caption}</div>` : ''}<button class="btn wide" style="margin-top:10px">Chiudi</button></div>`;
+  ov.onclick = ev => { if (ev.target === ov || ev.target.tagName === 'BUTTON') ov.remove(); }; document.body.appendChild(ov);
+}
+
+// ---------- moduli caricati solo quando servono (file in moduli/)
+window.MF_MOD = window.MF_MOD || {};
+const modLoading = {};
+function loadMod(id) {
+  if (MF_MOD[id]) return Promise.resolve(MF_MOD[id]);
+  return modLoading[id] ||= new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'moduli/' + id + '.js?v=' + APP_VERSION; sc.onload = () => res(MF_MOD[id]); sc.onerror = () => { delete modLoading[id]; rej(new Error('modulo')); }; document.head.appendChild(sc); });
+}
 
 // ---------- moduli
 // Ogni modulo: id, nome, icona, descrizione, pronto, open(visita) -> HTML della pagina del modulo, stato(visita) -> testo, csv(visita) -> righe extra.
@@ -122,12 +148,14 @@ const MODULES = [
       for (const id of ['#n_testo', '#n_cons']) { $(id).addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => sv(true), 600); }); $(id).addEventListener('change', () => sv()); }
       $('#n_next').addEventListener('change', () => sv()); },
     csv: v => { const n = v.data.note || {}; return [n.testo && 'Osservazioni: ' + n.testo, n.consigli && 'Consigli: ' + n.consigli, n.prossima && 'Prossima visita: ' + fmtDate(n.prossima)].filter(Boolean); }},
-  {id: 'mungitura', nome: 'Sala mungitura', ic: '&#129371;', desc: 'UHS e punta capezzolo insieme (in arrivo)', pronto: false},
+  {id: 'mungitura', nome: 'Sala mungitura', ic: '&#129371;', desc: 'Routine, tempi, UHS, punta e pulizia capezzolo, valutazione post-mungitura', pronto: true, ext: true,
+    stato: v => { const d = v.data.mungitura; if (!d || !d.setup) return ['open', 'da impostare']; const n = (d.animali || []).length + (d.prep || []).length + (d.turni || []).length; return n ? [d.chiusa ? 'done' : 'open', (d.animali || []).length + ' vacche' + ((d.prep || []).length ? ' · ' + d.prep.length + ' tempi' : '')] : ['open', 'da iniziare']; },
+    csv: v => { const d = v.data.mungitura; return d && d.sintesi ? [d.sintesi] : []; }},
   {id: 'bcs', nome: 'BCS', ic: '&#128004;', desc: 'Condizione corporea (in arrivo)', pronto: false},
   {id: 'liste', nome: 'Liste personali', ic: '&#9989;', desc: 'Es. SQNBA, create con l\'editor (in arrivo)', pronto: false},
 ];
 const modById = id => MODULES.find(m => m.id === id);
-const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['note'], 'Audit SQNBA': ['note'], 'Altro': ['note']};
+const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['mungitura', 'note'], 'Audit SQNBA': ['note'], 'Altro': ['note']};
 
 // ---------- router
 addEventListener('hashchange', render);
@@ -138,7 +166,7 @@ function render() {
   if (p[0] === 'azienda' && p[2] === 'modifica') return viewFarmEdit(p[1]);
   if (p[0] === 'azienda' && p[2] === 'nuova-visita') return viewNewVisit(p[1]);
   if (p[0] === 'azienda') return viewFarm(p[1]);
-  if (p[0] === 'visita' && p[2]) return viewModule(p[1], p[2]);
+  if (p[0] === 'visita' && p[2]) return viewModule(p[1], p[2], p.slice(3));
   if (p[0] === 'visita') return viewVisit(p[1]);
   if (p[0] === 'export') return viewExport(p[1]);
   if (p[0] === 'impostazioni') return viewSettings();
@@ -250,8 +278,12 @@ function viewVisit(id) {
   $('#del').onclick = async () => { if (!await confirmBox('Eliminare questa visita? Le valutazioni ClassyFarm restano in ClassyFarm.', 'Elimina')) return;
     await VISITS.del(v.id); S.visits = S.visits.filter(x => x.id !== v.id); go('azienda/' + v.farmId); };
 }
-function viewModule(vid, mid) {
+async function viewModule(vid, mid, sub) {
   const v = visitById(vid), m = modById(mid); if (!v || !m) return go(''); const f = farmById(v.farmId) || {nome: '?'};
+  if (m.ext) {
+    let mod; try { mod = await loadMod(mid); } catch (e) { $('#app').innerHTML = topBar(m.nome, '', back('visita/' + vid)) + '<main><div class="note">Modulo non disponibile: apri l\'app una volta con la rete per scaricarlo.</div></main>'; return; }
+    return mod.view(v, f, sub || []);
+  }
   $('#app').innerHTML = topBar(m.nome, f.nome + ' · ' + fmtDate(v.date), back('visita/' + vid)) + `<main>${m.page(v)}</main>`;
   if (m.wire) m.wire(v);
 }
@@ -307,12 +339,15 @@ function viewSettings() {
     <h2>Moduli</h2><div class="card">${MODULES.map(m => `<div class="sw"><span>${m.ic} <b>${m.nome}</b></span><span class="pill ${m.pronto ? 'done' : ''}">${m.pronto ? 'attivo' : 'in arrivo'}</span></div>`).join('')}</div>
     <h2>Backup</h2><div class="card">
       <p class="mut" style="margin-top:0">Aziende e valutazioni ClassyFarm sono già nel backup di ClassyFarm (Drive). Qui salvi le visite di Multifarm.</p>
-      <div class="row"><button class="btn grow" id="b_save">Salva backup visite</button><label class="btn grow" style="display:flex;align-items:center;justify-content:center">Ripristina da file<input type="file" id="b_load" accept=".json,application/json" hidden></label></div>
+      <label class="sw"><span>Includi le foto (file più grande)</span><input type="checkbox" id="b_foto"></label>
+      <div class="row" style="margin-top:10px"><button class="btn grow" id="b_save">Salva backup visite</button><label class="btn grow" style="display:flex;align-items:center;justify-content:center">Ripristina da file<input type="file" id="b_load" accept=".json,application/json" hidden></label></div>
       <a class="btn wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:10px" href="classyfarm/#backup">Backup ClassyFarm (Drive)</a></div>
     <div class="card"><a class="btn wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="classyfarm/">Apri ClassyFarm</a></div></main>`;
   $('#s_sun').onchange = ev => { S.settings.sun = ev.target.checked; saveSettings(); };
-  $('#b_save').onclick = () => {
-    const txt = JSON.stringify({app: 'multifarm', formato: 1, versioneApp: APP_VERSION, creato: new Date().toISOString(), visits: S.visits});
+  $('#b_save').onclick = async () => {
+    const foto = [];
+    if ($('#b_foto').checked) for (const f of await FOTO.all()) { const b = new Uint8Array(await f.blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); const {blob, ...rest} = f; foto.push({...rest, b64: btoa(s)}); }
+    const txt = JSON.stringify({app: 'multifarm', formato: 1, versioneApp: APP_VERSION, creato: new Date().toISOString(), visits: S.visits, foto});
     const name = 'multifarm_visite_' + today() + '.json'; const blob = new Blob([txt], {type: 'application/json'});
     const file = new File([blob], name, {type: 'application/json'});
     if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: name}).catch(() => {});
@@ -323,6 +358,7 @@ function viewSettings() {
     try { const j = JSON.parse(await fl.text()); if (j.app !== 'multifarm' || !Array.isArray(j.visits)) throw 0;
       if (!await confirmBox(`Ripristinare <b>${j.visits.length}</b> visite dal file? Le visite con lo stesso codice vengono sostituite, le altre restano.`, 'Ripristina')) return;
       for (const v of j.visits) { await VISITS.put(v); const i = S.visits.findIndex(x => x.id === v.id); i >= 0 ? (S.visits[i] = v) : S.visits.push(v); }
+      for (const f of j.foto || []) { const {b64, ...rest} = f; await FOTO.put({...rest, blob: new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], {type: 'image/jpeg'})}); }
       toast('Ripristino completato');
     } catch (e) { toast('File non valido'); }
   };
