@@ -1,6 +1,6 @@
-// Multifarm - modulo Liste CSQA e spazi (v0.3.0)
+// Multifarm - modulo Liste CSQA e spazi (v0.3.1)
 // Liste di controllo create dall'utente (editor, import/export CSV), compilazione in visita, calcolo spazi con soglie dell'utente, report, CSV.
-// Il contenuto delle liste lo inserisce solo l'utente: l'app non contiene domande o soglie CSQA.
+// Il contenuto delle liste lo inserisce l'utente; le liste SQNBA del piano di controllo sono integrate cifrate (moduli/liste_sqnba.bin, codice immagini).
 'use strict';
 (() => {
 const TIPI_R = {cno: 'Conforme / NC / Osservazione', snn: 'Sì / No / NA', num: 'Numero', txt: 'Testo'};
@@ -37,15 +37,37 @@ const missingNote = (q, a) => q.notaNC && a && (a.v === 'NC' || a.v === 'NO') &&
 // ======================= LIBRERIA LISTE (editor) =======================
 async function libAll() { return (await LISTE.all()).sort((a, b) => (a.nome || '').localeCompare(b.nome || '')); }
 async function editor(p) { ensureCss(); if (p[0]) return edList(p[0]); return edHome(); }
+
+// ---------- liste SQNBA integrate (cifrate con il codice immagini)
+const SQ_SALT = 'bXVsdGlmYXJtLWltZy0yMDI2', SQ_ITER = 200000;
+async function sqKey() { if (!S.imgkey) return null; try { return await crypto.subtle.importKey('raw', Uint8Array.from(atob(S.imgkey), c => c.charCodeAt(0)), 'AES-GCM', true, ['decrypt']); } catch (e) { return null; } }
+async function sqLoad(k) { const r = await fetch('moduli/liste_sqnba.bin'); if (!r.ok) throw new Error('file'); const b = new Uint8Array(await r.arrayBuffer());
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: b.slice(0, 12)}, k, b.slice(12)))); }
+async function sqnbaSeed() {
+  const k = await sqKey(); if (!k) return false; let j; try { j = await sqLoad(k); } catch (e) { return false; }
+  const have = await LISTE.all();
+  for (const l of j.liste) { const o = have.find(x => x.id === l.id); if (!o || (o.integrata || 0) < l.integrata) await LISTE.put(l); }
+  return true;
+}
+async function sqUnlock(code) {
+  const b0 = await crypto.subtle.importKey('raw', new TextEncoder().encode(code.trim().toUpperCase()), 'PBKDF2', false, ['deriveKey']);
+  const k = await crypto.subtle.deriveKey({name: 'PBKDF2', salt: Uint8Array.from(atob(SQ_SALT), c => c.charCodeAt(0)), iterations: SQ_ITER, hash: 'SHA-256'}, b0, {name: 'AES-GCM', length: 256}, true, ['decrypt']);
+  await sqLoad(k); // errore se codice sbagliato
+  const raw = new Uint8Array(await crypto.subtle.exportKey('raw', k)); let s = ''; for (const x of raw) s += String.fromCharCode(x);
+  S.imgkey = btoa(s); await SETS.put({id: 'imgkey', k: S.imgkey}); await sqnbaSeed();
+}
 async function edHome() {
-  const ls = await libAll();
+  await sqnbaSeed(); const ls = await libAll();
   $('#app').innerHTML = topBar('Liste di controllo', 'Editor', back('impostazioni')) + `<main>
-    <div class="note">Le liste le scrivi tu: l'app non contiene domande CSQA. Ogni visita conserva la versione della lista usata quel giorno, quindi puoi modificare le liste senza cambiare le visite passate.</div>
+    ${S.imgkey ? '' : `<div class="card"><div class="ttl">Liste SQNBA integrate</div><p class="mut">Inserisci una volta il codice immagini (file codice_immagini.txt nella cartella Multifarm) per caricare le 4 liste SQNBA bovini.</p>
+      <div class="row"><input type="text" id="sqc" class="grow" style="flex:1" autocomplete="off" autocapitalize="characters" placeholder="Codice"><button class="btn pri" id="sqb">Carica</button></div></div>`}
+    <div class="note">Le liste SQNBA bovini (piano di controllo rev. 01_2025) sono già nell'app; le altre le scrivi tu. Ogni visita conserva la versione della lista usata quel giorno, quindi puoi modificare le liste senza cambiare le visite passate.</div>
     <div class="list">${ls.map(l => `<button class="card" onclick="go('liste/${l.id}')"><div class="ttl">${esc(l.nome)} ${l.rev ? '<span class="pill">rev ' + esc(l.rev) + '</span>' : ''}</div>
       <div class="mut">${l.sezioni.length} sezioni · ${allQ(l).length} domande</div></button>`).join('') || '<div class="empty">Nessuna lista. Creane una o importala da file.</div>'}</div>
     <button class="btn pri wide" id="nl">+ Nuova lista</button>
     <h2>Importa da file</h2><div class="card"><p class="mut" style="margin-top:0">Scrivi la lista in Excel partendo dal modello, salvala come CSV e importala qui. Colonne: sezione, domanda, tipo (CNO, SNN, NUM, TESTO), unita, nota_su_nc (si/no), foto (si/no), aiuto.</p>
       <div class="row"><button class="btn grow" id="tpl">Scarica modello CSV</button><label class="btn grow" style="display:flex;align-items:center;justify-content:center">Importa CSV<input type="file" id="imp" accept=".csv,text/csv,text/plain" hidden></label></div></div></main>`;
+  if ($('#sqb')) $('#sqb').onclick = async () => { try { await sqUnlock($('#sqc').value); toast('Liste SQNBA caricate'); edHome(); } catch (e) { toast('Codice errato'); } };
   $('#nl').onclick = async () => { const l = {id: uid(), nome: 'Nuova lista', rev: '', sezioni: [{id: uid(), titolo: 'Sezione 1', domande: []}], updatedAt: Date.now()}; await LISTE.put(l); go('liste/' + l.id); };
   $('#tpl').onclick = () => shareOrDownload('modello_lista.csv', csvText([CSV_H,
     ['Esempio sezione A', 'Esempio di domanda con risposta C / NC / OSS', 'CNO', '', 'si', 'si', 'Testo di aiuto facoltativo'],
@@ -174,7 +196,7 @@ async function vHome(v, f) {
     ${d.sintesi ? `<div class="mut" style="margin-top:10px">${esc(d.sintesi)}</div>` : ''}</main>`;
   mfWirePhotos(v, () => vHome(v, f));
   $('#add').onclick = async () => {
-    const ls = await libAll(); if (!ls.length) { toast('Crea prima una lista'); return go('liste'); }
+    await sqnbaSeed(); const ls = await libAll(); if (!ls.length) { toast('Crea prima una lista o carica le liste SQNBA'); return go('liste'); }
     const id = await pick('Quale lista?', ls.map(l => [l.id, l.nome + (l.rev ? ' rev ' + l.rev : '') + ' (' + allQ(l).length + ')'])); if (!id) return;
     const l = ls.find(x => x.id === id); const it = {id: uid(), listaId: l.id, lista: structuredClone(l), risp: {}}; d.items.push(it); await persist(v); go(base(v) + '/l/' + it.id + '/0');
   };
