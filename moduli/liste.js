@@ -1,4 +1,4 @@
-// Multifarm - modulo Liste CSQA e spazi (v0.3.1)
+// Multifarm - modulo Liste CSQA e spazi (v0.3.2)
 // Liste di controllo create dall'utente (editor, import/export CSV), compilazione in visita, calcolo spazi con soglie dell'utente, report, CSV.
 // Il contenuto delle liste lo inserisce l'utente; le liste SQNBA del piano di controllo sono integrate cifrate (moduli/liste_sqnba.bin, codice immagini).
 'use strict';
@@ -32,7 +32,18 @@ const num = x => { if (x == null || x === '') return null; const n = parseFloat(
 const r1 = x => x == null ? '-' : String(Math.round(x * 100) / 100).replace('.', ',');
 const allQ = l => l.sezioni.flatMap((s, i) => s.domande.map((q, j) => ({q, s, n: (i + 1) + '.' + (j + 1)})));
 const answered = (q, a) => a && (q.tipo === 'num' || q.tipo === 'txt' ? String(a.v ?? '').trim() !== '' : !!a.v);
-const missingNote = (q, a) => q.notaNC && a && (a.v === 'NC' || a.v === 'NO') && !String(a.nota || '').trim();
+const missingNote = (q, a) => q.notaNC && a && (a.v === 'NC' || a.v === 'NO') && !String(a.nota || '').trim() && !a.nc;
+// controlli automatici dal calcolo spazi (liste integrate): per box della categoria, conforme se almeno un'alternativa e rispettata
+const IND_L = k => IND.find(x => x[0] === k);
+function autoCheck(q, spazi) {
+  const out = [];
+  for (const r of q.auto || []) for (const b of spazi.filter(b => r.cats.includes(b.cat))) {
+    const c = spaziCalc(b); const ev = r.alt.map(([k, dir, s]) => c[k] == null ? null : {k, s, val: c[k], ok: dir === 'min' ? c[k] >= s : c[k] <= s}).filter(Boolean);
+    if (!ev.length) continue;
+    out.push({ok: ev.some(e => e.ok), txt: `${b.nome || 'Box'} (${catName(b.cat)}): ` + ev.map(e => `${IND_L(e.k)[1]} ${r1(e.val)} (requisito ${IND_L(e.k)[3] === 'min' ? '≥' : '≤'} ${r1(e.s)})`).join(' o ') + (r.nota ? ` · ${r.nota}` : '')});
+  }
+  return out;
+}
 
 // ======================= LIBRERIA LISTE (editor) =======================
 async function libAll() { return (await LISTE.all()).sort((a, b) => (a.nome || '').localeCompare(b.nome || '')); }
@@ -195,33 +206,39 @@ async function vHome(v, f) {
     <div class="row"><button class="btn pri grow" onclick="go('${base(v)}/report')">Report</button><button class="btn grow" onclick="go('${base(v)}/csv')">Esporta CSV</button></div>
     ${d.sintesi ? `<div class="mut" style="margin-top:10px">${esc(d.sintesi)}</div>` : ''}</main>`;
   mfWirePhotos(v, () => vHome(v, f));
-  $('#add').onclick = async () => {
+  const addList = async () => {
     await sqnbaSeed(); const ls = await libAll(); if (!ls.length) { toast('Crea prima una lista o carica le liste SQNBA'); return go('liste'); }
     const id = await pick('Quale lista?', ls.map(l => [l.id, l.nome + (l.rev ? ' rev ' + l.rev : '') + ' (' + allQ(l).length + ')'])); if (!id) return;
     const l = ls.find(x => x.id === id); const it = {id: uid(), listaId: l.id, lista: structuredClone(l), risp: {}}; d.items.push(it); await persist(v); go(base(v) + '/l/' + it.id + '/0');
   };
+  $('#add').onclick = addList;
+  if (!d.items.length && !d.scelta) { d.scelta = true; await persist(v); addList(); } // all'apertura della visita: scegli subito la lista
 }
 async function vComp(v, f, itId, si) {
   const d = D(v), it = d.items.find(x => x.id === itId); if (!it) return go(base(v));
   const L = it.lista, s = L.sezioni[si]; if (!s) return go(base(v)); it.risp ||= {};
   const allPh = (await FOTO.all()).filter(p => p.visitId === v.id && p.modulo === 'liste');
-  const blocks = await Promise.all(s.domande.map(q => q.foto ? mfPhotos(v, 'liste', q.id, '+ Foto', allPh) : ''));
+  const blocks = await Promise.all(s.domande.map(q => mfPhotos(v, 'liste', q.id, '+ Foto', allPh)));
   const c = itemStats(it);
   $('#app').innerHTML = H(v, f, L.nome, `${c.fatte}/${c.tot} risposte · ${c.NC} NC · ${c.OSS} OSS`, base(v)) + `<main>
     <div class="sticky"><select id="sez">${L.sezioni.map((x, i) => { const n = x.domande.filter(q => answered(q, it.risp[q.id])).length; return `<option value="${i}" ${i === si ? 'selected' : ''}>${i + 1}. ${esc(x.titolo)} (${n}/${x.domande.length})</option>`; }).join('')}</select></div>
-    ${s.domande.map((q, j) => { const a = it.risp[q.id] || {};
-      return `<div class="card qc ${missingNote(q, a) ? 'miss' : ''}" id="q_${q.id}"><div><span class="qn">${si + 1}.${j + 1}</span><b>${esc(q.testo)}</b></div>${q.aiuto ? `<div class="mut">${esc(q.aiuto)}</div>` : ''}
+    ${s.domande.map((q, j) => { const a = it.risp[q.id] || {}; const au = autoCheck(q, d.spazi), auKo = au.some(x => !x.ok);
+      return `<div class="card qc ${missingNote(q, a) || auKo ? 'miss' : ''}" id="q_${q.id}"><div><span class="qn">${si + 1}.${j + 1}</span><b>${esc(q.testo)}</b></div>${q.aiuto ? `<div class="mut">${esc(q.aiuto)}</div>` : ''}${au.length ? `<div class="note" style="margin-top:6px"><b>Dal calcolo spazi:</b>${au.map(x => `<div class="${x.ok ? 'ok' : 'ko'}">${x.ok ? '&#10003;' : '&#10007;'} ${esc(x.txt)}</div>`).join('')}${auKo ? '<div class="ko">Possibile NC: verifica</div>' : ''}</div>` : ''}
         <div style="margin-top:8px">${OPZ[q.tipo] ? `<div class="mseg" data-a="${q.id}">${OPZ[q.tipo].map(([k, l]) => `<button data-v="${k}" class="${a.v === k ? 'on' : ''}">${l}</button>`).join('')}</div>`
           : `<div class="row"><input type="${q.tipo === 'num' ? 'text' : 'text'}" ${q.tipo === 'num' ? 'inputmode="decimal"' : ''} class="grow" style="flex:1" data-t="${q.id}" value="${esc(a.v ?? '')}" placeholder="${q.tipo === 'num' ? 'Valore' : 'Risposta'}">${q.unita ? `<span>${esc(q.unita)}</span>` : ''}</div>`}</div>
+        ${(q.ncs || []).length ? `<div class="ncs" data-ncs="${q.id}" style="margin-top:8px;${a.v === 'NC' ? '' : 'display:none'}"><div class="mut">Tipo di non conformità</div>${q.ncs.map((n, k) => `<label class="sw" style="justify-content:flex-start;gap:10px"><input type="radio" name="nc_${q.id}" value="${k}" ${a.nc === n ? 'checked' : ''}><span class="${n.startsWith('NCG') ? 'ko' : ''}">${esc(n)}</span></label>`).join('')}</div>` : ''}
         <input type="text" style="margin-top:8px" data-n="${q.id}" value="${esc(a.nota || '')}" placeholder="Nota${q.notaNC ? ' (obbligatoria se NC / No)' : ''}">
-        ${q.foto ? `<div style="margin-top:8px">${blocks[j]}</div>` : ''}</div>`; }).join('') || '<div class="empty">Sezione vuota</div>'}
+        <div style="margin-top:8px">${blocks[j]}</div></div>`; }).join('') || '<div class="empty">Sezione vuota</div>'}
     <div class="row">${si > 0 ? `<button class="btn grow" onclick="go('${base(v)}/l/${it.id}/${si - 1}')">&#8592; Sezione precedente</button>` : ''}
       ${si < L.sezioni.length - 1 ? `<button class="btn pri grow" onclick="go('${base(v)}/l/${it.id}/${si + 1}')">Sezione successiva &#8594;</button>` : `<button class="btn pri grow" onclick="go('${base(v)}')">Fine lista</button>`}</div>
     <button class="btn dan wide" style="margin-top:30px" id="rm">Togli questa lista dalla visita</button></main>`;
   const upd = q => { const el = $('#q_' + q.id), sm = document.querySelector('.top small'); if (!el || !sm) return; el.classList.toggle('miss', !!missingNote(q, it.risp[q.id])); const c2 = itemStats(it); sm.textContent = `${c2.fatte}/${c2.tot} risposte · ${c2.NC} NC · ${c2.OSS} OSS`; };
   const qById = id => s.domande.find(q => q.id === id);
   for (const g of document.querySelectorAll('[data-a]')) g.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const id = g.dataset.a, a = it.risp[id] ||= {};
-    a.v = a.v === b.dataset.v ? null : b.dataset.v; for (const x of g.children) x.classList.toggle('on', x.dataset.v === a.v); await persist(v); upd(qById(id)); };
+    a.v = a.v === b.dataset.v ? null : b.dataset.v; if (a.v !== 'NC') delete a.nc; for (const x of g.children) x.classList.toggle('on', x.dataset.v === a.v);
+    const nb = document.querySelector(`[data-ncs="${id}"]`); if (nb) { nb.style.display = a.v === 'NC' ? '' : 'none'; if (a.v !== 'NC') for (const r of nb.querySelectorAll('input')) r.checked = false; }
+    await persist(v); upd(qById(id)); };
+  for (const g of document.querySelectorAll('[data-ncs]')) g.onchange = async ev => { const id = g.dataset.ncs, q = qById(id), a = it.risp[id] ||= {}; a.nc = q.ncs[+ev.target.value]; await persist(v); upd(q); };
   for (const el of document.querySelectorAll('[data-t],[data-n]')) el.onchange = async () => { const id = el.dataset.t || el.dataset.n, a = it.risp[id] ||= {};
     if (el.dataset.t) a.v = el.value.trim(); else a.nota = el.value.trim(); await persist(v); upd(qById(id)); toast(); };
   $('#sez').onchange = ev => go(base(v) + '/l/' + it.id + '/' + ev.target.value);
@@ -276,7 +293,7 @@ async function vReport(v, f) {
     const prevNC = new Set(pit ? allQ(pit.lista).filter(({q}) => ['NC', 'NO'].includes((pit.risp[q.id] || {}).v)).map(({q}) => q.testo) : []);
     const rowsBy = vals => allQ(L).filter(({q}) => vals.includes((r[q.id] || {}).v));
     const tabIssues = (vals, t) => { const x = rowsBy(vals); return x.length ? `<b>${t} (${x.length})</b><table class="r">${x.map(({q, n}) => `<tr><td style="width:3.5em">${n}</td><td>${esc(q.testo)}${prevNC.has(q.testo) ? ' <span class="ko">(anche alla visita precedente)</span>' : ''}
-      ${(r[q.id] || {}).nota ? `<div class="mut">Nota: ${esc(r[q.id].nota)}</div>` : ''}${thumbs(q.id)}</td></tr>`).join('')}</table>` : ''; };
+      ${(r[q.id] || {}).nc ? `<div class="${r[q.id].nc.startsWith('NCG') ? 'ko' : ''}">${esc(r[q.id].nc)}</div>` : ''}${(r[q.id] || {}).nota ? `<div class="mut">Nota: ${esc(r[q.id].nota)}</div>` : ''}${thumbs(q.id)}</td></tr>`).join('')}</table>` : ''; };
     const oth = allQ(L).filter(({q}) => (q.tipo === 'num' || q.tipo === 'txt') && answered(q, r[q.id]));
     return `<div class="card"><div class="ttl">${esc(L.nome)}${L.rev ? ' rev ' + esc(L.rev) : ''}</div>
       <div>${c.fatte}/${c.tot} risposte${c.tot - c.fatte ? ` · <span class="ko">${c.tot - c.fatte} senza risposta</span>` : ''}${pit ? ` · <span class="mut">visita precedente ${fmtDate(pv.date)}: ${itemStats(pit).NC} NC</span>` : ''}</div>
@@ -306,9 +323,9 @@ function vCsv(v, f) {
     const w = $('#cw').value, h0 = ['azienda', 'codice_azienda', 'data'], r0 = [f.nome, f.codice, fmtDate(v.date)]; let rows;
     const n = x => x == null ? '' : String(Math.round(x * 100) / 100).replace('.', ',');
     if (w === 'q') { const ph = (await FOTO.all()).filter(p => p.visitId === v.id && p.modulo === 'liste');
-      rows = [[...h0, 'lista', 'rev', 'sezione', 'n', 'domanda', 'tipo', 'risposta', 'unita', 'nota', 'n_foto'],
+      rows = [[...h0, 'lista', 'rev', 'sezione', 'n', 'domanda', 'tipo', 'risposta', 'tipo_nc', 'unita', 'nota', 'n_foto'],
         ...d.items.flatMap(it => allQ(it.lista).map(({q, s, n: nn}) => { const a = (it.risp || {})[q.id] || {};
-          return [...r0, it.lista.nome, it.lista.rev, s.titolo, nn, q.testo, T_CSV[q.tipo], OPZ[q.tipo] ? (LAB[a.v] || '') : (a.v ?? ''), q.unita, a.nota, ph.filter(p => p.ref === q.id).length || '']; }))]; }
+          return [...r0, it.lista.nome, it.lista.rev, s.titolo, nn, q.testo, T_CSV[q.tipo], OPZ[q.tipo] ? (LAB[a.v] || '') : (a.v ?? ''), a.nc || '', q.unita, a.nota, ph.filter(p => p.ref === q.id).length || '']; }))]; }
     else rows = [[...h0, 'box', 'categoria', 'capi', 'superficie_m2', 'cuccette', 'mangiatoia_m', 'abbeveratoi_cm', 'tazze', ...IND.flatMap(([k]) => [k, k + '_soglia', k + '_esito'])],
       ...d.spazi.map(b => { const c = spaziCalc(b); return [...r0, b.nome, catName(b.cat), b.capi, n(c.area), b.cuccette, b.mangM, b.abbCm, b.tazze,
         ...IND.flatMap(([k]) => { const e = esito(b.cat, k, c[k]); return [n(c[k]), n(soglia(b.cat, k)), e == null ? '' : e ? 'ok' : 'fuori soglia']; })]; })];
