@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d3b2a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<title>Multifarm</title>
+<style>
+:root{--bg:#f3f2ee;--card:#fff;--ink:#1b1b19;--mut:#5f5f5a;--line:#d6d4cc;--acc:#1d3b2a;--acc2:#2f6b4a;--bad:#b3261e;--badbg:#fbe9e7;--top:#2e7d32;--topbg:#e7f4e8;--warnbg:#fff4d6;--nabg:#ecebe6;--r:12px;--tap:56px}
+body.sun{--bg:#fff;--ink:#000;--mut:#222;--line:#000;--acc:#000;--acc2:#000;--tap:64px}
+body.sun .card,body.sun .mod{border-width:2px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{font-size:18px}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,"Segoe UI",Roboto,sans-serif;line-height:1.4;overscroll-behavior-y:contain}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+.top{position:sticky;top:0;z-index:20;background:var(--acc);color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px;min-height:60px}
+.top h1{font-size:1.05rem;margin:0;flex:1;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+.top h1 small{display:block;font-weight:400;opacity:.85;font-size:.78rem}
+.tbtn{min-width:var(--tap);min-height:48px;border:0;background:rgba(255,255,255,.14);color:#fff;border-radius:10px;padding:0 12px;font-weight:600}
+.tbtn:active{background:rgba(255,255,255,.3)}
+main{max-width:980px;margin:0 auto;padding:12px 12px 110px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+.btn{min-height:var(--tap);padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.pri{background:var(--acc2);border-color:var(--acc2);color:#fff}.btn.dan{background:var(--bad);border-color:var(--bad);color:#fff}.btn.wide{width:100%}
+.btn:active{filter:brightness(.92)}.btn:disabled{opacity:.4}
+input[type=text],input[type=date],input[type=tel],input[type=search],select,textarea{width:100%;min-height:var(--tap);border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--card)}
+textarea{min-height:130px}
+label.f{display:block;margin:10px 0 4px;font-weight:600;font-size:.88rem;color:var(--mut)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:560px){.grid2{grid-template-columns:1fr}}
+.list .card{display:block;width:100%;text-align:left}
+.ttl{font-weight:700;font-size:1.05rem}.mut{color:var(--mut);font-size:.88rem}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.78rem;font-weight:700;background:var(--nabg);margin:2px 4px 2px 0}
+.pill.open{background:var(--warnbg)}.pill.done{background:var(--topbg);color:var(--top)}
+h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.mods{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.mod{display:flex;gap:12px;align-items:center;min-height:80px;border:2px solid var(--line);border-radius:var(--r);padding:12px;background:var(--card);text-align:left;width:100%}
+.mod.on{border-color:var(--acc2);background:var(--topbg)}.mod:disabled{opacity:.5}
+.mod .ic{font-size:1.6rem;width:40px;text-align:center;flex:none}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+.note{background:var(--warnbg);border-radius:10px;padding:10px 12px;font-size:.88rem;margin:10px 0}
+.fab{position:fixed;right:16px;bottom:16px;min-height:64px;padding:0 22px;border-radius:32px;border:0;background:var(--acc2);color:#fff;font-weight:700;font-size:1rem;box-shadow:0 4px 12px rgba(0,0,0,.25);z-index:15}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:var(--tap);border-bottom:1px solid var(--line)}
+.sw input{width:28px;height:28px}
+.saved{position:fixed;left:50%;transform:translateX(-50%);bottom:20px;background:#111;color:#fff;padding:8px 16px;border-radius:20px;font-size:.85rem;opacity:0;transition:opacity .2s;z-index:60;pointer-events:none}
+.saved.show{opacity:1}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex}
+.modal{background:var(--card);margin:auto;border-radius:14px;padding:18px;max-width:520px;width:calc(100% - 32px)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="saved" id="saved">Salvato</div>
+<script>
+'use strict';
+const APP_VERSION = '0.1.0';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtDate = s => s ? s.split('-').reverse().join('/') : '';
+let tmr; function toast(m = 'Salvato') { const el = $('#saved'); el.textContent = m; el.classList.add('show'); clearTimeout(tmr); tmr = setTimeout(() => el.classList.remove('show'), 1200); }
+
+// ---------- storage
+// 'classyfarm' = database dell'app ClassyFarm (stessa origine): anagrafica aziende condivisa + valutazioni (sola lettura qui).
+// 'multifarm'  = visite e impostazioni di questa app.
+function openDb(name, stores) {
+  return new Promise(res => {
+    let req; try { req = indexedDB.open(name, 1); } catch (e) { return res(null); }
+    req.onupgradeneeded = () => { for (const s of stores) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, {keyPath: 'id'}); };
+    req.onsuccess = () => res(req.result); req.onerror = () => res(null);
+  });
+}
+const mem = {};
+function store(db, name) {
+  return {
+    all: () => db ? new Promise((res, rej) => { const r = db.transaction(name).objectStore(name).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }) : Promise.resolve(Object.values(mem[name] || {})),
+    put: o => db ? new Promise((res, rej) => { const t = db.transaction(name, 'readwrite'); t.objectStore(name).put(o); t.oncomplete = res; t.onerror = () => rej(t.error); }) : (((mem[name] ||= {})[o.id] = structuredClone(o)), Promise.resolve()),
+    del: id => db ? new Promise((res, rej) => { const t = db.transaction(name, 'readwrite'); t.objectStore(name).delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); }) : (delete (mem[name] || {})[id], Promise.resolve()),
+  };
+}
+let FARMS, EVALS, VISITS, SETS;
+const S = {farms: [], evals: [], visits: [], settings: {id: 'main', sun: false}, q: ''};
+async function loadAll() {
+  const cf = await openDb('classyfarm', ['farms', 'evals', 'settings']);
+  const mf = await openDb('multifarm', ['visits', 'settings']);
+  FARMS = store(cf, 'farms'); EVALS = store(cf, 'evals'); VISITS = store(mf, 'visits'); SETS = store(mf, 'settings');
+  [S.farms, S.evals, S.visits] = await Promise.all([FARMS.all(), EVALS.all(), VISITS.all()]);
+  const st = (await SETS.all()).find(x => x.id === 'main'); if (st) Object.assign(S.settings, st);
+  if (!cf || !mf) S.noDb = true;
+  applySettings();
+}
+function applySettings() { document.body.classList.toggle('sun', !!S.settings.sun); document.documentElement.style.fontSize = (S.settings.sun ? 20 : 18) + 'px'; }
+const farmById = id => S.farms.find(f => f.id === id);
+const visitById = id => S.visits.find(v => v.id === id);
+async function saveFarm(f) { f.updatedAt = Date.now(); if (!farmById(f.id)) S.farms.push(f); await FARMS.put(f); }
+async function saveVisit(v) { v.updatedAt = Date.now(); if (!visitById(v.id)) S.visits.push(v); await VISITS.put(v); }
+async function saveSettings() { await SETS.put(S.settings); applySettings(); }
+
+// ---------- moduli
+// Ogni modulo: id, nome, icona, descrizione, pronto, open(visita) -> HTML della pagina del modulo, stato(visita) -> testo, csv(visita) -> righe extra.
+const CF_KIND = {libera: 'Stabulazione libera', fissa: 'Stabulazione fissa'};
+const cfEvalsOf = v => S.evals.filter(e => e.farmId === v.farmId && e.date === v.date);
+const MODULES = [
+  {id: 'classyfarm', nome: 'ClassyFarm', ic: '&#128203;', desc: 'Checklist benessere e biosicurezza', pronto: true,
+    stato: v => { const es = cfEvalsOf(v); return es.length ? (es.every(e => e.chiusa) ? ['done', 'chiusa'] : ['open', 'in corso']) : ['open', 'da iniziare']; },
+    page: v => { const es = cfEvalsOf(v);
+      return `<div class="card"><p>La checklist si compila nell'app ClassyFarm, con tutte le funzioni che conosci. L'azienda è già la stessa: non va reinserita.</p>
+      ${es.map(e => `<a class="btn pri wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin:8px 0" href="classyfarm/#valutazione/${e.id}">Apri valutazione ${esc(CF_KIND[e.kind] || '')} (${e.chiusa ? 'chiusa' : 'in corso'})</a>`).join('')}
+      <a class="btn ${es.length ? '' : 'pri'} wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="classyfarm/#azienda/${v.farmId}">${es.length ? 'Vai all\'azienda in ClassyFarm' : 'Inizia in ClassyFarm (+ Nuova valutazione)'}</a>
+      <div class="note">Le valutazioni ClassyFarm con la stessa data della visita vengono collegate da sole. Per tornare qui usa il tasto Indietro del tablet.</div></div>`; },
+    csv: v => cfEvalsOf(v).map(e => 'ClassyFarm ' + (CF_KIND[e.kind] || '') + (e.chiusa ? ' (chiusa)' : ' (in corso)'))},
+  {id: 'note', nome: 'Note visita', ic: '&#128221;', desc: 'Note libere, problemi rilevati, consigli', pronto: true,
+    stato: v => (v.data.note && (v.data.note.testo || v.data.note.consigli)) ? ['done', 'compilate'] : ['open', 'vuote'],
+    page: v => { const n = v.data.note || {};
+      return `<div class="card"><label class="f" for="n_testo">Osservazioni</label><textarea id="n_testo">${esc(n.testo || '')}</textarea>
+      <label class="f" for="n_cons">Consigli / prescrizioni</label><textarea id="n_cons">${esc(n.consigli || '')}</textarea>
+      <label class="f" for="n_next">Prossima visita (facoltativa)</label><input type="date" id="n_next" value="${esc(n.prossima || '')}"></div>`; },
+    wire: v => { let t; const sv = async quiet => { clearTimeout(t); v.data.note = {testo: $('#n_testo').value, consigli: $('#n_cons').value, prossima: $('#n_next').value}; await saveVisit(v); if (!quiet) toast(); };
+      for (const id of ['#n_testo', '#n_cons']) { $(id).addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => sv(true), 600); }); $(id).addEventListener('change', () => sv()); }
+      $('#n_next').addEventListener('change', () => sv()); },
+    csv: v => { const n = v.data.note || {}; return [n.testo && 'Osservazioni: ' + n.testo, n.consigli && 'Consigli: ' + n.consigli, n.prossima && 'Prossima visita: ' + fmtDate(n.prossima)].filter(Boolean); }},
+  {id: 'mungitura', nome: 'Sala mungitura', ic: '&#129371;', desc: 'UHS e punta capezzolo insieme (in arrivo)', pronto: false},
+  {id: 'bcs', nome: 'BCS', ic: '&#128004;', desc: 'Condizione corporea (in arrivo)', pronto: false},
+  {id: 'liste', nome: 'Liste personali', ic: '&#9989;', desc: 'Es. SQNBA, create con l\'editor (in arrivo)', pronto: false},
+];
+const modById = id => MODULES.find(m => m.id === id);
+const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['note'], 'Audit SQNBA': ['note'], 'Altro': ['note']};
+
+// ---------- router
+addEventListener('hashchange', render);
+function go(h) { if (location.hash === '#' + h) render(); else location.hash = h; }
+function render() {
+  const p = location.hash.replace(/^#\/?/, '').split('/'); scrollTo(0, 0);
+  if (p[0] === 'azienda' && p[1] === 'nuova') return viewFarmEdit(null);
+  if (p[0] === 'azienda' && p[2] === 'modifica') return viewFarmEdit(p[1]);
+  if (p[0] === 'azienda' && p[2] === 'nuova-visita') return viewNewVisit(p[1]);
+  if (p[0] === 'azienda') return viewFarm(p[1]);
+  if (p[0] === 'visita' && p[2]) return viewModule(p[1], p[2]);
+  if (p[0] === 'visita') return viewVisit(p[1]);
+  if (p[0] === 'export') return viewExport(p[1]);
+  if (p[0] === 'impostazioni') return viewSettings();
+  return viewHome();
+}
+const topBar = (t, sub, left = '', right = '') => `<div class="top">${left}<h1>${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</h1>${right}</div>`;
+const back = h => `<button class="tbtn" onclick="go('${h}')" aria-label="Indietro">&#8592;</button>`;
+const sunBtn = `<button class="tbtn" onclick="S.settings.sun=!S.settings.sun;saveSettings()" aria-label="Modalità sole">&#9728;</button>`;
+
+// ---------- storico unificato: visite + valutazioni ClassyFarm non collegate a una visita
+function historyOf(farmId) {
+  const vs = S.visits.filter(v => v.farmId === farmId).map(v => ({kind: 'v', date: v.date, v}));
+  const linked = new Set(S.visits.filter(v => v.farmId === farmId && v.moduli.includes('classyfarm')).map(v => v.date));
+  const es = S.evals.filter(e => e.farmId === farmId && !linked.has(e.date)).map(e => ({kind: 'e', date: e.date, e}));
+  return [...vs, ...es].sort((a, b) => b.date.localeCompare(a.date));
+}
+const lastActivity = f => historyOf(f.id)[0];
+const actLabel = a => a.kind === 'v' ? a.v.tipo : 'Valutazione ClassyFarm';
+
+// ---------- home
+function viewHome() {
+  const q = S.q.toLowerCase();
+  const farms = S.farms.filter(f => !q || [f.nome, f.citta, f.codice, f.codiceApa, f.titolare].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
+  const open = S.visits.filter(v => !v.chiusa).sort((a, b) => b.date.localeCompare(a.date));
+  $('#app').innerHTML = topBar('Multifarm', 'Visite in azienda · v' + APP_VERSION, '', sunBtn + `<button class="tbtn" onclick="go('impostazioni')" aria-label="Impostazioni">&#9881;</button>`) + `<main>
+    ${S.noDb ? '<div class="note">Archivio del browser non disponibile: i dati restano solo finché la pagina è aperta.</div>' : ''}
+    <input type="search" id="hq" placeholder="Cerca azienda, comune, codice..." value="${esc(S.q)}">
+    ${open.length ? `<h2>Visite aperte</h2><div class="list">${open.map(v => { const f = farmById(v.farmId); return `<button class="card" onclick="go('visita/${v.id}')"><span class="pill open">aperta</span> <b>${esc(f ? f.nome : '?')}</b> <span class="mut">${esc(v.tipo)} del ${fmtDate(v.date)}</span></button>`; }).join('')}</div>` : ''}
+    <h2>Aziende (${S.farms.length})</h2><div class="list">${farms.map(f => { const a = lastActivity(f); return `<button class="card" onclick="go('azienda/${f.id}')">
+      <div class="ttl">${esc(f.nome || '(senza nome)')}</div><div class="mut">${esc([f.citta, f.codice && 'Cod. ' + f.codice].filter(Boolean).join(' · '))}</div>
+      <div class="mut">${a ? 'Ultima attività: ' + fmtDate(a.date) + ' (' + esc(actLabel(a)) + ')' : 'Nessuna visita'}</div></button>`; }).join('') || `<div class="empty">${S.farms.length ? 'Nessuna azienda trovata.' : 'Nessuna azienda. Tocca "+ Azienda" per iniziare.'}</div>`}</div>
+    <button class="fab" onclick="go('azienda/nuova')">+ Azienda</button></main>`;
+  $('#hq').oninput = ev => { S.q = ev.target.value; const pos = ev.target.selectionStart; viewHome(); const i = $('#hq'); i.focus(); i.setSelectionRange(pos, pos); };
+}
+
+// ---------- azienda (stessi campi di ClassyFarm)
+const FARM_FIELDS = [['nome', 'Allevamento (nome)', 'text'], ['citta', 'Città', 'text'], ['codice', 'Codice azienda', 'text'], ['codiceApa', 'Codice APA', 'text'],
+  ['titolare', 'Titolare (facoltativo)', 'text'], ['telefono', 'Telefono (facoltativo)', 'tel'], ['vetAziendale', 'Veterinario aziendale (facoltativo)', 'text']];
+function viewFarmEdit(id) {
+  const f = id ? farmById(id) : {id: uid(), createdAt: Date.now()}; if (!f) return go('');
+  $('#app').innerHTML = topBar(id ? 'Modifica azienda' : 'Nuova azienda', '', back(id ? 'azienda/' + id : '')) + `<main><div class="card"><div class="grid2">
+    ${FARM_FIELDS.map(([k, l, t]) => `<div><label class="f" for="f_${k}">${l}</label><input type="${t}" id="f_${k}" value="${esc(f[k] || '')}"></div>`).join('')}
+    <div><label class="f" for="f_gps">Posizione GPS (facoltativa)</label><div class="row"><input type="text" id="f_gps" class="grow" value="${esc(f.gps || '')}" placeholder="lat, lon"><button class="btn" id="gpsb">Rileva</button></div></div></div>
+    <label class="f" for="f_note">Note</label><textarea id="f_note">${esc(f.note || '')}</textarea>
+    <button class="btn pri wide" style="margin-top:16px" id="save">Salva azienda</button></div></main>`;
+  $('#gpsb').onclick = () => { if (!navigator.geolocation) return toast('GPS non disponibile'); $('#gpsb').textContent = '...';
+    navigator.geolocation.getCurrentPosition(p => { $('#f_gps').value = p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5); $('#gpsb').textContent = 'Rileva'; },
+      () => { toast('Posizione non disponibile'); $('#gpsb').textContent = 'Rileva'; }, {enableHighAccuracy: true, timeout: 15000}); };
+  $('#save').onclick = async () => {
+    for (const [k] of FARM_FIELDS) f[k] = $('#f_' + k).value.trim(); f.gps = $('#f_gps').value.trim(); f.note = $('#f_note').value;
+    if (!f.nome) return toast('Inserisci almeno il nome dell\'allevamento');
+    await saveFarm(f); toast(); go('azienda/' + f.id);
+  };
+}
+function viewFarm(id) {
+  const f = farmById(id); if (!f) return go('');
+  const h = historyOf(id);
+  $('#app').innerHTML = topBar(f.nome, [f.citta, f.codice].filter(Boolean).join(' · '), back(''), `<button class="tbtn" onclick="go('azienda/${id}/modifica')">Modifica</button>`) + `<main>
+    <div class="card"><div class="grid2">${[['Codice azienda', f.codice], ['Codice APA', f.codiceApa], ['Titolare', f.titolare], ['Telefono', f.telefono], ['Vet. aziendale', f.vetAziendale], ['GPS', f.gps]].filter(x => x[1]).map(([l, v]) => `<div><span class="mut">${l}</span><div>${esc(v)}</div></div>`).join('') || '<div class="mut">Nessun dato anagrafico</div>'}</div>
+    ${f.note ? `<div class="mut" style="margin-top:8px;white-space:pre-line">${esc(f.note)}</div>` : ''}
+    <div class="row" style="margin-top:10px"><button class="btn grow" onclick="go('export/${id}')">Esporta CSV</button>${f.telefono ? `<a class="btn grow" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="tel:${esc(f.telefono)}">Chiama</a>` : ''}</div></div>
+    <button class="btn pri wide" onclick="go('azienda/${id}/nuova-visita')">+ Nuova visita</button>
+    <h2>Storico</h2><div class="list">${h.map(a => a.kind === 'v' ? `<button class="card" onclick="go('visita/${a.v.id}')">
+      <div class="row"><span class="ttl grow">${fmtDate(a.date)} · ${esc(a.v.tipo)}</span><span class="pill ${a.v.chiusa ? 'done' : 'open'}">${a.v.chiusa ? 'chiusa' : 'aperta'}</span></div>
+      <div>${a.v.moduli.map(m => `<span class="pill">${esc((modById(m) || {nome: m}).nome)}</span>`).join('')}</div></button>`
+      : `<a class="card" style="color:inherit;text-decoration:none" href="classyfarm/#valutazione/${a.e.id}"><div class="row"><span class="ttl grow">${fmtDate(a.date)} · Valutazione ClassyFarm</span><span class="pill ${a.e.chiusa ? 'done' : 'open'}">${a.e.chiusa ? 'chiusa' : 'in corso'}</span></div><div class="mut">${esc(CF_KIND[a.e.kind] || '')} · fatta in ClassyFarm</div></a>`).join('') || '<div class="empty">Nessuna visita per questa azienda.</div>'}</div>
+  </main>`;
+}
+
+// ---------- visita
+function viewNewVisit(farmId) {
+  const f = farmById(farmId); if (!f) return go('');
+  const st = {tipo: 'Visita periodica', moduli: new Set(TIPI['Visita periodica'])};
+  const draw = () => {
+    $('#app').innerHTML = topBar('Nuova visita', f.nome, back('azienda/' + farmId)) + `<main><div class="card"><div class="grid2">
+      <div><label class="f" for="v_date">Data</label><input type="date" id="v_date" value="${st.date || today()}"></div>
+      <div><label class="f" for="v_tipo">Tipo visita</label><select id="v_tipo">${Object.keys(TIPI).map(t => `<option ${t === st.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div></div>
+      <h2>Cosa fai in questa visita?</h2><div class="mods">${MODULES.map(m => `<button class="mod ${st.moduli.has(m.id) ? 'on' : ''}" data-m="${m.id}" ${m.pronto ? '' : 'disabled'}><span class="ic">${m.ic}</span><span><b>${m.nome}</b><br><span class="mut">${esc(m.desc)}</span></span></button>`).join('')}</div>
+      <button class="btn pri wide" style="margin-top:14px" id="start">Inizia visita</button></main>`;
+    $('#v_date').onchange = ev => { st.date = ev.target.value; };
+    $('#v_tipo').onchange = ev => { st.tipo = ev.target.value; st.moduli = new Set(TIPI[st.tipo]); draw(); };
+    for (const b of document.querySelectorAll('.mod')) b.onclick = () => { const m = b.dataset.m; st.moduli.has(m) ? st.moduli.delete(m) : st.moduli.add(m); draw(); };
+    $('#start').onclick = async () => {
+      if (!st.moduli.size) return toast('Scegli almeno un modulo');
+      const v = {id: uid(), farmId, date: $('#v_date').value || today(), tipo: st.tipo, moduli: MODULES.filter(m => st.moduli.has(m.id)).map(m => m.id), data: {}, chiusa: false, createdAt: Date.now()};
+      await saveVisit(v); history.replaceState(null, '', '#azienda/' + farmId); go('visita/' + v.id);
+    };
+  };
+  draw();
+}
+function viewVisit(id) {
+  const v = visitById(id); if (!v) return go(''); const f = farmById(v.farmId) || {nome: '?'};
+  $('#app').innerHTML = topBar(v.tipo, f.nome + ' · ' + fmtDate(v.date), back('azienda/' + v.farmId)) + `<main>
+    <h2>Moduli</h2><div class="list">${v.moduli.map(id2 => { const m = modById(id2); if (!m) return ''; const [c, t] = m.stato(v);
+      return `<button class="card" onclick="go('visita/${v.id}/${m.id}')"><div class="row"><span style="font-size:1.6rem">${m.ic}</span><div class="grow"><div class="ttl">${m.nome}</div><div class="mut">${esc(m.desc)}</div></div><span class="pill ${c}">${t}</span></div></button>`; }).join('')}</div>
+    <div class="row"><button class="btn grow" id="addm">+ Modulo</button><button class="btn grow" onclick="go('export/${v.farmId}')">Esporta CSV</button></div>
+    <div class="card"><div class="grid2"><div><label class="f" for="v_date">Data</label><input type="date" id="v_date" value="${esc(v.date)}"></div>
+      <div><label class="f" for="v_tipo">Tipo visita</label><select id="v_tipo">${[...new Set([...Object.keys(TIPI), v.tipo])].map(t => `<option ${t === v.tipo ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div></div></div>
+    <button class="btn ${v.chiusa ? '' : 'pri'} wide" id="close">${v.chiusa ? 'Riapri visita' : 'Chiudi visita'}</button>
+    <button class="btn dan wide" style="margin-top:30px" id="del">Elimina visita</button></main>`;
+  $('#v_date').onchange = async ev => { v.date = ev.target.value || v.date; await saveVisit(v); toast(); };
+  $('#v_tipo').onchange = async ev => { v.tipo = ev.target.value; await saveVisit(v); viewVisit(id); toast(); };
+  $('#close').onclick = async () => { v.chiusa = !v.chiusa; await saveVisit(v); toast(v.chiusa ? 'Visita chiusa' : 'Visita riaperta'); v.chiusa ? go('azienda/' + v.farmId) : viewVisit(id); };
+  $('#addm').onclick = async () => {
+    const free = MODULES.filter(m => m.pronto && !v.moduli.includes(m.id)); if (!free.length) return toast('Nessun altro modulo disponibile');
+    const m = await pick('Aggiungi modulo', free.map(m => [m.id, m.nome])); if (!m) return;
+    v.moduli.push(m); await saveVisit(v); viewVisit(id);
+  };
+  $('#del').onclick = async () => { if (!await confirmBox('Eliminare questa visita? Le valutazioni ClassyFarm restano in ClassyFarm.', 'Elimina')) return;
+    await VISITS.del(v.id); S.visits = S.visits.filter(x => x.id !== v.id); go('azienda/' + v.farmId); };
+}
+function viewModule(vid, mid) {
+  const v = visitById(vid), m = modById(mid); if (!v || !m) return go(''); const f = farmById(v.farmId) || {nome: '?'};
+  $('#app').innerHTML = topBar(m.nome, f.nome + ' · ' + fmtDate(v.date), back('visita/' + vid)) + `<main>${m.page(v)}</main>`;
+  if (m.wire) m.wire(v);
+}
+function confirmBox(msg, ok = 'Conferma') {
+  return new Promise(res => { const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="modal"><div style="margin-bottom:16px">${msg}</div><div class="row"><button class="btn grow" data-r="0">Annulla</button><button class="btn dan grow" data-r="1">${ok}</button></div></div>`;
+    ov.onclick = ev => { const r = ev.target.dataset.r; if (r !== undefined) { ov.remove(); res(r === '1'); } }; document.body.appendChild(ov); });
+}
+function pick(title, opts) {
+  return new Promise(res => { const ov = document.createElement('div'); ov.className = 'ov';
+    ov.innerHTML = `<div class="modal"><div class="ttl" style="margin-bottom:12px">${title}</div>${opts.map(([k, l]) => `<button class="btn wide" style="margin:4px 0" data-k="${k}">${esc(l)}</button>`).join('')}<button class="btn wide" style="margin-top:10px" data-k="">Annulla</button></div>`;
+    ov.onclick = ev => { const k = ev.target.dataset.k; if (k !== undefined) { ov.remove(); res(k); } }; document.body.appendChild(ov); });
+}
+
+// ---------- export CSV (separatore ; e BOM per Excel italiano)
+const csvCell = x => { const s = String(x ?? ''); return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const csvText = rows => '﻿' + rows.map(r => r.map(csvCell).join(';')).join('\r\n');
+async function shareOrDownload(name, text) {
+  const blob = new Blob([text], {type: 'text/csv;charset=utf-8'});
+  try { const file = new File([blob], name, {type: 'text/csv'}); if (navigator.canShare && navigator.canShare({files: [file]})) { await navigator.share({files: [file], title: name}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function visitRows(farmIds, from, to) {
+  const rows = [['azienda', 'codice_azienda', 'comune', 'data', 'tipo_visita', 'stato', 'moduli', 'dettagli']];
+  const acts = farmIds.flatMap(id => historyOf(id)).filter(a => (!from || a.date >= from) && (!to || a.date <= to)).sort((a, b) => a.date.localeCompare(b.date));
+  for (const a of acts) {
+    const f = farmById(a.kind === 'v' ? a.v.farmId : a.e.farmId) || {};
+    if (a.kind === 'v') rows.push([f.nome, f.codice, f.citta, fmtDate(a.date), a.v.tipo, a.v.chiusa ? 'chiusa' : 'aperta', a.v.moduli.map(m => (modById(m) || {nome: m}).nome).join(' + '),
+      a.v.moduli.flatMap(m => { const md = modById(m); return md && md.csv ? md.csv(a.v) : []; }).join(' | ')]);
+    else rows.push([f.nome, f.codice, f.citta, fmtDate(a.date), 'Valutazione ClassyFarm', a.e.chiusa ? 'chiusa' : 'in corso', 'ClassyFarm', CF_KIND[a.e.kind] || '']);
+  }
+  return rows;
+}
+function viewExport(farmId) {
+  const f = farmById(farmId);
+  $('#app').innerHTML = topBar('Esporta CSV', f ? f.nome : 'Tutte le aziende', back(f ? 'azienda/' + farmId : '')) + `<main><div class="card">
+    <label class="f" for="x_az">Aziende</label><select id="x_az">${f ? `<option value="${f.id}">Solo ${esc(f.nome)}</option>` : ''}<option value="">Tutte le aziende</option></select>
+    <label class="f">Periodo (facoltativo)</label><div class="grid2"><input type="date" id="x_from"><input type="date" id="x_to"></div>
+    <div class="note">Una riga per visita, separatore ";" (si apre giusto in Excel italiano). Il dettaglio item per item della checklist ClassyFarm si esporta dall'app ClassyFarm (report della valutazione).</div>
+    <button class="btn pri wide" id="go">Esporta riepilogo visite</button></div></main>`;
+  $('#go').onclick = () => {
+    const ids = $('#x_az').value ? [$('#x_az').value] : S.farms.map(x => x.id);
+    const rows = visitRows(ids, $('#x_from').value, $('#x_to').value);
+    if (rows.length < 2) return toast('Nessuna visita nel periodo');
+    shareOrDownload('visite_' + (f && $('#x_az').value ? (f.codice || f.nome).replace(/[^\w-]+/g, '_') + '_' : '') + today() + '.csv', csvText(rows));
+  };
+}
+
+// ---------- impostazioni e backup visite
+function viewSettings() {
+  $('#app').innerHTML = topBar('Impostazioni', 'Multifarm v' + APP_VERSION, back('')) + `<main>
+    <div class="card"><label class="sw"><span>Modalità sole (alto contrasto, testo grande)</span><input type="checkbox" id="s_sun" ${S.settings.sun ? 'checked' : ''}></label></div>
+    <h2>Moduli</h2><div class="card">${MODULES.map(m => `<div class="sw"><span>${m.ic} <b>${m.nome}</b></span><span class="pill ${m.pronto ? 'done' : ''}">${m.pronto ? 'attivo' : 'in arrivo'}</span></div>`).join('')}</div>
+    <h2>Backup</h2><div class="card">
+      <p class="mut" style="margin-top:0">Aziende e valutazioni ClassyFarm sono già nel backup di ClassyFarm (Drive). Qui salvi le visite di Multifarm.</p>
+      <div class="row"><button class="btn grow" id="b_save">Salva backup visite</button><label class="btn grow" style="display:flex;align-items:center;justify-content:center">Ripristina da file<input type="file" id="b_load" accept=".json,application/json" hidden></label></div>
+      <a class="btn wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:10px" href="classyfarm/#backup">Backup ClassyFarm (Drive)</a></div>
+    <div class="card"><a class="btn wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="classyfarm/">Apri ClassyFarm</a></div></main>`;
+  $('#s_sun').onchange = ev => { S.settings.sun = ev.target.checked; saveSettings(); };
+  $('#b_save').onclick = () => {
+    const txt = JSON.stringify({app: 'multifarm', formato: 1, versioneApp: APP_VERSION, creato: new Date().toISOString(), visits: S.visits});
+    const name = 'multifarm_visite_' + today() + '.json'; const blob = new Blob([txt], {type: 'application/json'});
+    const file = new File([blob], name, {type: 'application/json'});
+    if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: name}).catch(() => {});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
+  };
+  $('#b_load').onchange = async ev => {
+    const fl = ev.target.files[0]; if (!fl) return;
+    try { const j = JSON.parse(await fl.text()); if (j.app !== 'multifarm' || !Array.isArray(j.visits)) throw 0;
+      if (!await confirmBox(`Ripristinare <b>${j.visits.length}</b> visite dal file? Le visite con lo stesso codice vengono sostituite, le altre restano.`, 'Ripristina')) return;
+      for (const v of j.visits) { await VISITS.put(v); const i = S.visits.findIndex(x => x.id === v.id); i >= 0 ? (S.visits[i] = v) : S.visits.push(v); }
+      toast('Ripristino completato');
+    } catch (e) { toast('File non valido'); }
+  };
+}
+
+// ---------- avvio
+loadAll().then(render);
+// quando si torna da ClassyFarm (bfcache o pagina ricaricata) i dati vanno riletti
+// (solo nelle pagine di consultazione, per non perdere testo in scrittura)
+function refresh() { const h = location.hash.replace(/^#\/?/, '').split('/'); if (h[0] === '' || (h[0] === 'azienda' && !h[2]) || (h[0] === 'visita' && !h[2])) loadAll().then(render); }
+addEventListener('pageshow', ev => { if (ev.persisted) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && FARMS) refresh(); });
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.ready.then(r => { if (navigator.onLine && r.active) r.active.postMessage('check'); });
+}
+</script>
+</body>
+</html>
