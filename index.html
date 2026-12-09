@@ -48,6 +48,8 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 .saved.show{opacity:1}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:flex}
 .modal{background:var(--card);margin:auto;border-radius:14px;padding:18px;max-width:520px;width:calc(100% - 32px)}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.thumbs img{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.stw{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600;color:var(--mut);min-height:48px;padding:0 6px}.stw input{width:24px;height:24px}
 @media print{@page{size:A4;margin:12mm}body{background:#fff;font-size:10pt}.top,.noprint,.fab,.saved{display:none!important}main{max-width:none;padding:0}.card{break-inside:avoid;border-color:#999}}
 </style>
 </head>
@@ -56,7 +58,7 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 <div class="saved" id="saved">Salvato</div>
 <script>
 'use strict';
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -82,12 +84,12 @@ function store(db, name) {
     del: id => db ? new Promise((res, rej) => { const t = db.transaction(name, 'readwrite'); t.objectStore(name).delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); }) : (delete (mem[name] || {})[id], Promise.resolve()),
   };
 }
-let FARMS, EVALS, VISITS, SETS, FOTO;
+let FARMS, EVALS, VISITS, SETS, FOTO, LISTE;
 const S = {farms: [], evals: [], visits: [], settings: {id: 'main', sun: false}, q: ''};
 async function loadAll() {
   const cf = await openDb('classyfarm', ['farms', 'evals', 'settings']);
-  const mf = await openDb('multifarm', ['visits', 'settings', 'foto'], 2);
-  FARMS = store(cf, 'farms'); EVALS = store(cf, 'evals'); VISITS = store(mf, 'visits'); SETS = store(mf, 'settings'); FOTO = store(mf, 'foto');
+  const mf = await openDb('multifarm', ['visits', 'settings', 'foto', 'liste'], 3);
+  FARMS = store(cf, 'farms'); EVALS = store(cf, 'evals'); VISITS = store(mf, 'visits'); SETS = store(mf, 'settings'); FOTO = store(mf, 'foto'); LISTE = store(mf, 'liste');
   FOTO.get = id => mf ? new Promise(res => { const r = mf.transaction('foto').objectStore('foto').get(id); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }) : Promise.resolve((mem.foto || {})[id]);
   [S.farms, S.evals, S.visits] = await Promise.all([FARMS.all(), EVALS.all(), VISITS.all()]);
   const sets = await SETS.all(); const st = sets.find(x => x.id === 'main'); if (st) Object.assign(S.settings, st);
@@ -102,12 +104,72 @@ async function saveFarm(f) { f.updatedAt = Date.now(); if (!farmById(f.id)) S.fa
 async function saveVisit(v) { v.updatedAt = Date.now(); if (!visitById(v.id)) S.visits.push(v); await VISITS.put(v); }
 async function saveSettings() { await SETS.put(S.settings); applySettings(); }
 
-// ---------- foto (ridimensionate a 1600 px, salvate nel tablet)
-async function addPhoto(file, meta) {
-  const bmp = await createImageBitmap(file); const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.75));
-  const f = {id: uid(), blob, createdAt: Date.now(), ...meta}; await FOTO.put(f); return f;
+// ---------- foto (ridimensionate a 1600 px, salvate nel tablet) con posizione GPS e timbro facoltativo
+// La posizione si chiede quando tocchi "+ Foto" (cosi il GPS ha tempo di agganciarsi mentre scatti). Funziona anche offline.
+let geoP = null;
+function geoStart() {
+  if (!navigator.geolocation) return (geoP = Promise.resolve(null));
+  geoP = new Promise(res => navigator.geolocation.getCurrentPosition(p => res({lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy), t: p.timestamp}), () => res(null), {enableHighAccuracy: true, timeout: 25000, maximumAge: 120000}));
+  return geoP;
+}
+async function geoGet() { const p = geoP || geoStart(); geoP = null; return Promise.race([p, new Promise(r => setTimeout(() => r(null), 25000))]); }
+const fmtGeo = g => g ? g.lat.toFixed(5) + ', ' + g.lon.toFixed(5) + ' (±' + g.acc + ' m)' : 'non disponibile';
+const fmtTime = t => { const d = new Date(t); return d.toLocaleDateString('it-IT') + ' ' + d.toLocaleTimeString('it-IT', {hour: '2-digit', minute: '2-digit'}); };
+const mapUrl = g => `https://www.openstreetmap.org/?mlat=${g.lat}&mlon=${g.lon}#map=18/${g.lat}/${g.lon}`;
+function drawStamp(c, f) {
+  const lines = [fmtTime(f.shotAt || f.createdAt) + (f.farmName ? '  ·  ' + f.farmName : ''), 'GPS ' + fmtGeo(f.geo)];
+  const x = c.getContext('2d'), fs = Math.max(16, Math.round(c.width / 42)), lh = fs * 1.35, h = lh * lines.length + fs * .6;
+  x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, c.height - h, c.width, h); x.fillStyle = '#fff'; x.font = '600 ' + fs + 'px sans-serif'; x.textBaseline = 'top';
+  lines.forEach((l, i) => x.fillText(l, fs * .5, c.height - h + fs * .3 + i * lh));
+}
+async function toCanvas(src, max) {
+  const bmp = await createImageBitmap(src); const sc = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c;
+}
+async function addPhoto(file, meta, opt = {}) {
+  const geo = await geoGet();
+  const shotAt = file.lastModified && Math.abs(Date.now() - file.lastModified) < 15 * 60000 ? file.lastModified : Date.now();
+  const c = await toCanvas(file, 1600);
+  const f = {id: uid(), createdAt: Date.now(), shotAt, geo, farmName: opt.farmName || '', stamped: !!opt.stamp, ...meta};
+  if (opt.stamp) drawStamp(c, f);
+  f.blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8)); await FOTO.put(f); return f;
+}
+async function stampPhoto(id) {
+  const f = await FOTO.get(id); if (!f || f.stamped) return;
+  const c = await toCanvas(f.blob, 4000); drawStamp(c, f); f.blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85)); f.stamped = true; await FOTO.put(f);
+  if (photoUrls[id]) { URL.revokeObjectURL(photoUrls[id]); delete photoUrls[id]; }
+}
+// blocco foto riusabile dai moduli: miniature, "+ Foto" e interruttore "Timbro GPS" (ricordato per modulo)
+const stampOn = mod => !!((S.settings.stamp || {})[mod]);
+async function mfPhotos(v, mod, ref, label = '+ Foto', all) {
+  const ph = (all || await FOTO.all()).filter(p => p.visitId === v.id && p.modulo === mod && (ref === undefined || (p.ref || null) === ref)).sort((a, b) => a.createdAt - b.createdAt);
+  const urls = await Promise.all(ph.map(p => photoUrl(p.id)));
+  return `<div class="thumbs">${ph.map((p, i) => `<img src="${urls[i]}" data-ph="${p.id}" alt="foto">`).join('')}<label class="btn" style="display:flex;align-items:center">${label}<input type="file" accept="image/*" capture="environment" data-addph="${esc(ref || '')}" data-mod="${mod}" hidden></label>
+    <label class="stw"><input type="checkbox" data-stamp="${mod}" ${stampOn(mod) ? 'checked' : ''}>Timbro GPS</label></div>`;
+}
+function mfWirePhotos(v, after) {
+  for (const cb of document.querySelectorAll('[data-stamp]')) cb.onchange = () => { const m = cb.dataset.stamp; (S.settings.stamp ||= {})[m] = cb.checked; saveSettings();
+    for (const o of document.querySelectorAll(`[data-stamp="${m}"]`)) o.checked = cb.checked; };
+  for (const inp of document.querySelectorAll('[data-addph]')) {
+    inp.parentElement.addEventListener('click', () => { if (!geoP) geoStart(); });
+    inp.onchange = async ev => {
+      const fl = ev.target.files[0]; if (!fl) return; const mod = inp.dataset.mod; toast('Salvo foto...');
+      await addPhoto(fl, {visitId: v.id, farmId: v.farmId, modulo: mod, ref: inp.dataset.addph || null}, {stamp: stampOn(mod), farmName: (farmById(v.farmId) || {}).nome});
+      toast('Foto salvata'); after();
+    };
+  }
+  for (const im of document.querySelectorAll('[data-ph]')) im.onclick = async () => {
+    const id = im.dataset.ph, f = await FOTO.get(id) || {}; const ov = document.createElement('div'); ov.className = 'ov'; ov.style.overflow = 'auto';
+    ov.innerHTML = `<div class="modal" style="max-width:900px"><img src="${im.src}" style="width:100%;border-radius:8px">
+      <div class="mut" style="margin-top:6px">${fmtTime(f.shotAt || f.createdAt)} · GPS ${fmtGeo(f.geo)}${f.stamped ? ' · con timbro' : ''}</div>
+      <div class="row" style="margin-top:10px">${f.geo ? `<a class="btn grow" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${mapUrl(f.geo)}" target="_blank" rel="noopener">Mappa</a>` : ''}
+      ${f.stamped ? '' : '<button class="btn grow" data-s="1">Aggiungi timbro</button>'}<button class="btn dan grow" data-d="1">Elimina</button><button class="btn grow" data-c="1">Chiudi</button></div></div>`;
+    ov.onclick = async ev => { const t = ev.target.dataset;
+      if (t.c || ev.target === ov) ov.remove();
+      if (t.s) { await stampPhoto(id); ov.remove(); toast('Timbro aggiunto'); after(); }
+      if (t.d) { if (!await confirmBox('Eliminare la foto?', 'Elimina')) return; await FOTO.del(id); ov.remove(); after(); } };
+    document.body.appendChild(ov);
+  };
 }
 const photoUrls = {};
 async function photoUrl(id) { if (photoUrls[id]) return photoUrls[id]; const f = await FOTO.get(id); return f ? (photoUrls[id] = URL.createObjectURL(f.blob)) : ''; }
@@ -151,11 +213,15 @@ const MODULES = [
   {id: 'mungitura', nome: 'Sala mungitura', ic: '&#129371;', desc: 'Routine, tempi, UHS, punta e pulizia capezzolo, valutazione post-mungitura', pronto: true, ext: true,
     stato: v => { const d = v.data.mungitura; if (!d || !d.setup) return ['open', 'da impostare']; const n = (d.animali || []).length + (d.prep || []).length + (d.turni || []).length; return n ? [d.chiusa ? 'done' : 'open', (d.animali || []).length + ' vacche' + ((d.prep || []).length ? ' · ' + d.prep.length + ' tempi' : '')] : ['open', 'da iniziare']; },
     csv: v => { const d = v.data.mungitura; return d && d.sintesi ? [d.sintesi] : []; }},
-  {id: 'bcs', nome: 'BCS', ic: '&#128004;', desc: 'Condizione corporea (in arrivo)', pronto: false},
-  {id: 'liste', nome: 'Liste personali', ic: '&#9989;', desc: 'Es. SQNBA, create con l\'editor (in arrivo)', pronto: false},
+  {id: 'bcs', nome: 'BCS', ic: '&#128004;', desc: 'Condizione corporea, inserimento rapido di molte vacche', pronto: true, ext: true,
+    stato: v => { const d = v.data.bcs; const n = d && d.capi ? d.capi.length : 0; return n ? ['open', n + ' vacche'] : ['open', 'da iniziare']; },
+    csv: v => { const d = v.data.bcs; return d && d.sintesi ? [d.sintesi] : []; }},
+  {id: 'liste', nome: 'Liste CSQA e spazi', ic: '&#9989;', desc: 'Liste di controllo create da te (es. SQNBA), calcolo spazi', pronto: true, ext: true,
+    stato: v => { const d = v.data.liste; if (!d) return ['open', 'da iniziare']; const n = (d.items || []).length, b = (d.spazi || []).length; return n || b ? ['open', [n && n + ' liste', b && b + ' box'].filter(Boolean).join(' · ')] : ['open', 'da iniziare']; },
+    csv: v => { const d = v.data.liste; return d && d.sintesi ? [d.sintesi] : []; }},
 ];
 const modById = id => MODULES.find(m => m.id === id);
-const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['mungitura', 'note'], 'Audit SQNBA': ['note'], 'Altro': ['note']};
+const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['mungitura', 'note'], 'Audit SQNBA': ['liste', 'note'], 'Valutazione BCS': ['bcs', 'note'], 'Altro': ['note']};
 
 // ---------- router
 addEventListener('hashchange', render);
@@ -170,6 +236,7 @@ function render() {
   if (p[0] === 'visita') return viewVisit(p[1]);
   if (p[0] === 'export') return viewExport(p[1]);
   if (p[0] === 'impostazioni') return viewSettings();
+  if (p[0] === 'liste') return loadMod('liste').then(m => m.editor(p.slice(1)), () => toast('Apri l\'app con la rete una volta'));
   return viewHome();
 }
 const topBar = (t, sub, left = '', right = '') => `<div class="top">${left}<h1>${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</h1>${right}</div>`;
@@ -337,6 +404,7 @@ function viewSettings() {
   $('#app').innerHTML = topBar('Impostazioni', 'Multifarm v' + APP_VERSION, back('')) + `<main>
     <div class="card"><label class="sw"><span>Modalità sole (alto contrasto, testo grande)</span><input type="checkbox" id="s_sun" ${S.settings.sun ? 'checked' : ''}></label></div>
     <h2>Moduli</h2><div class="card">${MODULES.map(m => `<div class="sw"><span>${m.ic} <b>${m.nome}</b></span><span class="pill ${m.pronto ? 'done' : ''}">${m.pronto ? 'attivo' : 'in arrivo'}</span></div>`).join('')}</div>
+    <h2>Liste di controllo</h2><div class="card"><p class="mut" style="margin-top:0">Crea e modifica le tue liste (es. SQNBA): sezioni, domande, tipo di risposta. Importa ed esporta da file.</p><button class="btn wide" onclick="go('liste')">Apri editor liste</button></div>
     <h2>Backup</h2><div class="card">
       <p class="mut" style="margin-top:0">Aziende e valutazioni ClassyFarm sono già nel backup di ClassyFarm (Drive). Qui salvi le visite di Multifarm.</p>
       <label class="sw"><span>Includi le foto (file più grande)</span><input type="checkbox" id="b_foto"></label>
@@ -347,7 +415,7 @@ function viewSettings() {
   $('#b_save').onclick = async () => {
     const foto = [];
     if ($('#b_foto').checked) for (const f of await FOTO.all()) { const b = new Uint8Array(await f.blob.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); const {blob, ...rest} = f; foto.push({...rest, b64: btoa(s)}); }
-    const txt = JSON.stringify({app: 'multifarm', formato: 1, versioneApp: APP_VERSION, creato: new Date().toISOString(), visits: S.visits, foto});
+    const txt = JSON.stringify({app: 'multifarm', formato: 1, versioneApp: APP_VERSION, creato: new Date().toISOString(), visits: S.visits, liste: await LISTE.all(), foto});
     const name = 'multifarm_visite_' + today() + '.json'; const blob = new Blob([txt], {type: 'application/json'});
     const file = new File([blob], name, {type: 'application/json'});
     if (navigator.canShare && navigator.canShare({files: [file]})) navigator.share({files: [file], title: name}).catch(() => {});
@@ -358,6 +426,7 @@ function viewSettings() {
     try { const j = JSON.parse(await fl.text()); if (j.app !== 'multifarm' || !Array.isArray(j.visits)) throw 0;
       if (!await confirmBox(`Ripristinare <b>${j.visits.length}</b> visite dal file? Le visite con lo stesso codice vengono sostituite, le altre restano.`, 'Ripristina')) return;
       for (const v of j.visits) { await VISITS.put(v); const i = S.visits.findIndex(x => x.id === v.id); i >= 0 ? (S.visits[i] = v) : S.visits.push(v); }
+      for (const l of j.liste || []) await LISTE.put(l);
       for (const f of j.foto || []) { const {b64, ...rest} = f; await FOTO.put({...rest, blob: new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], {type: 'image/jpeg'})}); }
       toast('Ripristino completato');
     } catch (e) { toast('File non valido'); }

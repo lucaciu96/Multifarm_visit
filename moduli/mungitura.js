@@ -1,4 +1,4 @@
-// Multifarm - modulo Sala mungitura (v0.2.0)
+// Multifarm - modulo Sala mungitura (v0.3.0)
 // Routine, tempi (turni e preparazione), UHS, punta capezzolo, pulizia capezzolo, valutazione post-mungitura, foto, report.
 'use strict';
 (() => {
@@ -108,23 +108,8 @@ async function showRef(kind) {
 }
 
 // ---------- foto
-async function photoBlock(v, ref, label = '+ Foto') {
-  const ph = (await FOTO.all()).filter(p => p.visitId === v.id && p.modulo === 'mungitura' && (ref === undefined || p.ref === ref));
-  const urls = await Promise.all(ph.map(p => photoUrl(p.id)));
-  return `<div class="thumbs">${ph.map((p, i) => `<img src="${urls[i]}" data-ph="${p.id}" alt="foto">`).join('')}<label class="btn" style="display:flex;align-items:center">${label}<input type="file" accept="image/*" capture="environment" data-addph="${ref || ''}" hidden></label></div>`;
-}
-function wirePhotos(v, after) {
-  for (const inp of document.querySelectorAll('[data-addph]')) inp.onchange = async ev => {
-    const fl = ev.target.files[0]; if (!fl) return; toast('Salvo foto...');
-    await addPhoto(fl, {visitId: v.id, farmId: v.farmId, modulo: 'mungitura', ref: ev.target.dataset.addph || null}); toast('Foto salvata'); after();
-  };
-  for (const im of document.querySelectorAll('[data-ph]')) im.onclick = async () => {
-    const id = im.dataset.ph; const ov = document.createElement('div'); ov.className = 'ov';
-    ov.innerHTML = `<div class="modal" style="max-width:900px"><img src="${im.src}" style="width:100%;border-radius:8px"><div class="row" style="margin-top:10px"><button class="btn dan grow" data-d="1">Elimina foto</button><button class="btn grow" data-c="1">Chiudi</button></div></div>`;
-    ov.onclick = async ev => { if (ev.target.dataset.c || ev.target === ov) ov.remove(); if (ev.target.dataset.d) { await FOTO.del(id); ov.remove(); after(); } };
-    document.body.appendChild(ov);
-  };
-}
+const photoBlock = (v, ref, label) => mfPhotos(v, 'mungitura', ref, label);
+const wirePhotos = (v, after) => mfWirePhotos(v, after);
 
 // ---------- calcoli
 function prevVisit(v) {
