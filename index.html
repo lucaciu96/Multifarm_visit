@@ -58,7 +58,7 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 <div class="saved" id="saved">Salvato</div>
 <script>
 'use strict';
-const APP_VERSION = '0.3.2';
+const APP_VERSION = '0.4.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -219,9 +219,12 @@ const MODULES = [
   {id: 'liste', nome: 'Liste CSQA e spazi', ic: '&#9989;', desc: 'Liste di controllo create da te (es. SQNBA), calcolo spazi', pronto: true, ext: true,
     stato: v => { const d = v.data.liste; if (!d) return ['open', 'da iniziare']; const n = (d.items || []).length, b = (d.spazi || []).length; return n || b ? ['open', [n && n + ' liste', b && b + ' box'].filter(Boolean).join(' · ')] : ['open', 'da iniziare']; },
     csv: v => { const d = v.data.liste; return d && d.sintesi ? [d.sintesi] : []; }},
+  {id: 'campioni', nome: 'Campioni', ic: '&#129514;', desc: 'Campioni prelevati (feci, latte, sangue, aborti), modulo IZSVe compilato, CSV', pronto: true, ext: true,
+    stato: v => { const d = v.data.campioni; const n = d && d.invii ? d.invii.reduce((s, x) => s + x.righe.length, 0) : 0; return n ? ['open', n + ' campioni'] : ['open', 'da iniziare']; },
+    csv: v => { const d = v.data.campioni; return d && d.sintesi ? [d.sintesi] : []; }},
 ];
 const modById = id => MODULES.find(m => m.id === id);
-const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['mungitura', 'note'], 'Audit SQNBA': ['liste', 'note'], 'Valutazione BCS': ['bcs', 'note'], 'Altro': ['note']};
+const TIPI = {'Visita periodica': ['note'], 'Valutazione ClassyFarm': ['classyfarm', 'note'], 'Visita sala mungitura': ['mungitura', 'note'], 'Audit SQNBA': ['liste', 'note'], 'Valutazione BCS': ['bcs', 'note'], 'Prelievo campioni': ['campioni', 'note'], 'Altro': ['note']};
 
 // ---------- router
 addEventListener('hashchange', render);
