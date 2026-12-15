@@ -1,4 +1,4 @@
-// Multifarm - modulo Campioni (v0.4.1)
+// Multifarm - modulo Campioni (v0.4.2)
 // Campioni prelevati in visita (feci, latte, sangue, aborti...), stampa sul modulo di accettazione IZSVe (PDF compilato) e CSV.
 'use strict';
 (() => {
@@ -95,14 +95,15 @@ async function vInv(v, f, id) {
       ${inv.modulo === 'bovini' ? `<label class="f">Tipologia di allevamento</label>${chips('allev', Object.keys(F.opz.allev), inv.allev)}<label class="f">Materiale inviato</label>${chips('matBox', Object.keys(F.opz.mat), inv.matBox)}` : ''}
       ${gen ? `<label class="f">Specie</label>${chips('specie', Object.keys(F.opz.specie), inv.specie)}<label class="f">Materiale</label>${chips('matBox', Object.keys(F.opz.mat), inv.matBox)}<label class="f">Altro materiale</label><input type="text" data-k="matAltro" value="${esc(inv.matAltro || '')}">` : ''}
       ${chim ? `<label class="f">Tipo di campione</label>${chips('tipo', Object.keys(F.opz.tipo), inv.tipo, true)}` : ''}
-      ${lat ? `<label class="f">Tipologia di latte</label>${chips('l_specie', Object.keys(F.opz.specie), inv.latte.specie)}<label class="f">MIC</label>${chips('l_mic', ['Sì', 'No'], inv.latte.mic)}<label class="f">Campioni da mastite</label>${chips('l_mastite', ['Clinica', 'Subclinica'], inv.latte.mastite)}` : ''}
+      ${lat ? `<label class="f">Tipologia di latte</label>${chips('l_specie', Object.keys(F.opz.specie), inv.latte.specie)}<label class="f">MIC</label>${chips('l_mic', ['Sì', 'No'], inv.latte.mic)}<input type="text" data-l="micNota" value="${esc(inv.latte.micNota || '')}" placeholder="Nota MIC (facoltativa)" style="margin-top:6px">
+      <label class="f">Campioni da mastite (anche entrambi)</label>${chips('l_mastite', ['Clinica', 'Subclinica'], [].concat(inv.latte.mastite || []), true)}<input type="text" data-l="mastNota" value="${esc(inv.latte.mastNota || '')}" placeholder="Nota mastite (facoltativa)" style="margin-top:6px">` : ''}
       ${F.anam ? `<label class="f">Anamnesi, sintomatologia, vaccinazioni</label><textarea data-k="anam">${esc(inv.anam)}</textarea>` : ''}
       ${inv.modulo === 'bovini' ? `<label class="f">Analisi urgenti</label><input type="text" data-k="urg" value="${esc(inv.urg)}">` : ''}</div>
     <h2>Campionamento</h2><div class="card" style="border:2px solid var(--acc2)">
       <div class="ttl" style="font-size:1.4rem">Provetta n. ${inv.righe.length + 1}${lat && inv.modo === 'quarti' ? ' - ' + (inv.righe.length + (inv.qsel || QQ).length) : ''}</div>
       ${lat ? `<label class="f">Tipo di prelievo</label>${chips('modo', ['quarti', 'pool'], inv.modo)}
         ${inv.modo === 'quarti' ? `<label class="f">Quarti di questa vacca (tocca per togliere un quarto)</label>${chips('qsel', QQ, inv.qsel || QQ, true)}` : ''}` : ''}
-      <label class="f">Identificazione animale</label><input type="text" id="qid" autocomplete="off" style="font-size:1.3rem" placeholder="Matricola / marca auricolare">
+      <label class="f">Identificazione animale</label><div class="row"><input type="text" id="qid" class="grow" style="flex:1;font-size:1.3rem" autocomplete="off" ${S.settings.qidAbc ? '' : 'inputmode="numeric" pattern="[0-9]*"'} placeholder="Matricola / marca auricolare"><button class="btn" id="qkb" aria-label="Cambia tastiera">${S.settings.qidAbc ? '123' : 'ABC'}</button></div>
       <label class="f">Nota</label><input type="text" id="qnote" autocomplete="off" placeholder="Facoltativa">
       <div class="row" style="margin-top:10px"><button class="btn pri grow" id="qadd" style="min-height:60px;font-size:1.15rem">Registra</button><button class="btn" id="qundo" ${inv.righe.length ? '' : 'disabled'}>Annulla ultimo</button></div></div>
     <h2>Campioni (${inv.righe.length})</h2><div class="card">${inv.righe.map(rowHtml).join('') || '<div class="mut">Nessun campione</div>'}
@@ -121,12 +122,14 @@ async function vInv(v, f, id) {
   $('#fsel').onchange = async ev => { const val = ev.target.value; if (val === '+') { const p = {id: uid(), rs: ''}; (S.settings.pagatori ||= []).push(p); await saveSettings(); return go(base(v) + '/pag/' + p.id); }
     const p = (S.settings.pagatori || []).find(x => x.id === val); inv.fatt = p ? structuredClone(p) : {}; ((S.settings.propByFarm ||= {})[f.id] ||= {}).pagId = val; await saveSettings(); await sv(); vInv(v, f, id); };
   for (const el of document.querySelectorAll('[data-k]')) el.onchange = async () => { inv[el.dataset.k] = el.value.trim(); await sv(); toast(); };
+  for (const el of document.querySelectorAll('[data-l]')) el.onchange = async () => { inv.latte[el.dataset.l] = el.value.trim(); await sv(); toast(); };
   for (const el of document.querySelectorAll('[data-p]')) el.onchange = async () => { inv.prop[el.dataset.p] = el.value.trim(); ((S.settings.propByFarm ||= {})[f.id] ||= {})[el.dataset.p] = inv.prop[el.dataset.p]; await saveSettings(); await sv(); toast(); };
   for (const el of document.querySelectorAll('[data-r]')) el.onchange = async () => { const [k, key] = el.dataset.r.split(':'); inv.righe[k][key] = el.value.trim(); await sv(); };
   for (const b of document.querySelectorAll('[data-rdel]')) b.onclick = async () => { inv.righe.splice(+b.dataset.rdel, 1); await sv(); vInv(v, f, id); };
   for (const g of document.querySelectorAll('[data-ch]')) g.onclick = async ev => { const b = ev.target.closest('button'); if (!b) return; const k = g.dataset.ch, val = b.dataset.v;
     if (k === 'qsel') { const a = inv.qsel ||= [...QQ]; const i = a.indexOf(val); i < 0 ? a.push(val) : (a.length > 1 && a.splice(i, 1)); inv.qsel = QQ.filter(q => a.includes(q)); await sv(); return vInv(v, f, id); }
     if (k === 'modo') { inv.modo = val; inv.qsel = [...QQ]; await sv(); return vInv(v, f, id); }
+    if (k === 'l_mastite') { const a = inv.latte.mastite = [].concat(inv.latte.mastite || []).filter(Boolean); const i = a.indexOf(val); i < 0 ? a.push(val) : a.splice(i, 1); for (const x of g.children) x.classList.toggle('on', a.includes(x.dataset.v)); await sv(); return; }
     if (k === 'tipo') { const a = inv.tipo; const i = a.indexOf(val); i < 0 ? a.push(val) : a.splice(i, 1); for (const x of g.children) x.classList.toggle('on', a.includes(x.dataset.v)); }
     else { const set = x => { if (k.startsWith('l_')) inv.latte[k.slice(2)] = x; else inv[k] = x; }; const cur = k.startsWith('l_') ? inv.latte[k.slice(2)] : inv[k]; set(cur === val ? '' : val);
       for (const x of g.children) x.classList.toggle('on', x.dataset.v === (k.startsWith('l_') ? inv.latte[k.slice(2)] : inv[k])); }
@@ -138,6 +141,9 @@ async function vInv(v, f, id) {
   const reg = async () => { const cow = $('#qid').value.trim(), note = $('#qnote').value.trim(); if (!cow && !note) { $('#qid').focus(); return toast('Scrivi l\'identificazione'); }
     const g = uid(); const qs = lat && inv.modo === 'quarti' ? (inv.qsel || QQ) : [lat ? 'pool' : ''];
     for (const q of qs) inv.righe.push({id: uid(), g, ident: cow, q, note}); inv.qsel = [...QQ]; await sv(); await vInv(v, f, id); $('#qid').focus(); };
+  $('#qkb').onclick = async () => { S.settings.qidAbc = !S.settings.qidAbc; await saveSettings(); const el = $('#qid');
+    if (S.settings.qidAbc) { el.removeAttribute('inputmode'); el.removeAttribute('pattern'); } else { el.setAttribute('inputmode', 'numeric'); el.setAttribute('pattern', '[0-9]*'); }
+    $('#qkb').textContent = S.settings.qidAbc ? '123' : 'ABC'; el.blur(); setTimeout(() => el.focus(), 50); };
   $('#qadd').onclick = reg; $('#qid').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); $('#qnote').focus(); } }; $('#qnote').onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); reg(); } };
   $('#qundo').onclick = async () => { const last = inv.righe[inv.righe.length - 1]; if (!last) return; const n = inv.righe.filter(r => r.g && r.g === last.g).length || 1;
     if (!await confirmBox(`Annullare l'ultimo animale (${esc(last.ident || '')}, ${n} provett${n > 1 ? 'e' : 'a'})?`, 'Annulla')) return; inv.righe.splice(inv.righe.length - n, n); await sv(); vInv(v, f, id); };
@@ -171,7 +177,8 @@ async function makePdf(v, f, inv) {
     if (inv.modulo === 'bovini') { box('allev', inv.allev); box('mat', inv.matBox); }
     if (inv.modulo === 'generico') { box('specie', inv.specie); box('mat', inv.matBox); if (!F.opz.specie[inv.specie] && inv.specie) txt(0, 80, 484, inv.specie, 8, 120); }
     if (inv.modulo === 'chim') for (const t of inv.tipo) box('tipo', t);
-    if (inv.modulo === 'latte') { box('specie', inv.latte.specie); box('mic', inv.latte.mic); box('mastite', inv.latte.mastite); }
+    if (inv.modulo === 'latte') { box('specie', inv.latte.specie); box('mic', inv.latte.mic); for (const m of [].concat(inv.latte.mastite || [])) box('mastite', m);
+      if (inv.latte.micNota) txt(0, 360, 672, inv.latte.micNota, 8, 190); if (inv.latte.mastNota) txt(0, 430, 726, inv.latte.mastNota, 8, 130); }
     if (F.anam && inv.anam) { const words = clean(inv.anam).split(' '); const lines = ['']; for (const w of words) { const t = (lines[lines.length - 1] + ' ' + w).trim(); if (font.widthOfTextAtSize(t, 8) > F.anam.w && lines[lines.length - 1]) lines.push(w); else lines[lines.length - 1] = t; }
       lines.slice(0, F.anam.ys.length).forEach((l, i) => txt(F.anam.p, F.anam.x, F.anam.ys[i] + 2, l, 8)); }
     if (F.data) txt(F.data[0], F.data[1], F.data[2], fmtDate(inv.data), 9);
