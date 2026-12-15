@@ -1,4 +1,4 @@
-// Multifarm - modulo Campioni (v0.4.2)
+// Multifarm - modulo Campioni (v0.4.3)
 // Campioni prelevati in visita (feci, latte, sangue, aborti...), stampa sul modulo di accettazione IZSVe (PDF compilato) e CSV.
 'use strict';
 (() => {
@@ -16,14 +16,23 @@ const D = v => { const d = v.data.campioni ||= {}; d.invii ||= []; return d; };
 const H = (v, f, t, sub, b, right = '') => topBar(t, sub || (f.nome + ' · ' + fmtDate(v.date)), back(b), right);
 const base = v => 'visita/' + v.id + '/campioni';
 const QQ = ['AS', 'AD', 'PS', 'PD'];
-const MAT = [['feci', 'Feci', 'bovini', 'feci'], ['latte', 'Latte', 'latte', ''], ['sangue_sier', 'Sangue: sierologia / agenti', 'bovini', 'sangue'], ['sangue_chim', 'Sangue: profilo metabolico / chimica', 'chim', ''],
-  ['aborto', 'Aborto (feto, placenta)', 'bovini', 'organi'], ['altro', 'Altro / altra specie', 'generico', '']];
-const OPEN = {feci: ['Enterica adulto', 'Enterica vitello'], aborto: ['Riproduttiva'], sangue_sier: ['anticorpi'], sangue_chim: ['Profilo bovina', 'Chimica clinica'], latte: ['Esami microbiologici']};
-const matName = k => (MAT.find(m => m[0] === k) || [k, k])[1];
+// materiale: chiave, nome, moduli IZSVe possibili (il primo è proposto), casella materiale sul modulo bovino
+const MAT = [['feci', 'Feci', ['bovini'], 'feci'], ['latte', 'Latte', ['latte'], ''], ['sangue', 'Sangue', ['bovini', 'chim'], 'sangue'], ['aborto', 'Aborto (feto, placenta)', ['bovini'], 'organi'],
+  ['altro', 'Altro / altra specie', ['generico', 'bovini', 'latte', 'chim'], '']];
+const OLD = {sangue_sier: 'Sangue', sangue_chim: 'Sangue'};
+const OPEN = {feci: ['Enterica adulto', 'Enterica vitello'], aborto: ['Riproduttiva'], sangue: ['anticorpi', 'Profilo bovina', 'Chimica clinica'], latte: ['Esami microbiologici']};
+const matName = k => OLD[k] || (MAT.find(m => m[0] === k) || [k, k])[1];
 const VF = [['nome', 'Nome e cognome'], ['indirizzo', 'Indirizzo'], ['comune', 'Comune'], ['cap', 'CAP'], ['prov', 'Prov.'], ['tel', 'Telefono'], ['email', 'E-mail']];
 const FF = [['rs', 'Ragione sociale'], ['fi', 'Indirizzo'], ['fc', 'Comune'], ['fcap', 'CAP'], ['fpr', 'Prov.'], ['piva', 'Partita IVA'], ['cf', 'Codice fiscale'], ['ft', 'Telefono'], ['fe', 'E-mail']];
 const PF = [['luogo', 'Luogo prelievo'], ['on', 'Proprietario: nome e cognome'], ['oi', 'Indirizzo'], ['oc', 'Comune'], ['ocap', 'CAP'], ['opr', 'Prov.'], ['ot', 'Telefono'], ['oe', 'E-mail'], ['istat', 'Codice allevamento (ISTAT)']];
-const esamiSel = (inv, M) => (inv.esami || []).map(i => M[inv.modulo].esami[i]).filter(Boolean);
+const izsOn = i => i.izs !== false && !!i.modulo; // invii vecchi (senza izs) restano col modulo
+const esamiSel = (inv, M) => izsOn(inv) ? (inv.esami || []).map(i => M[inv.modulo].esami[i]).filter(Boolean) : [];
+function csvRows(f, v, invii, M) {
+  const rows = [['azienda', 'codice_azienda', 'data_visita', 'data_prelievo', 'materiale', 'modulo_izsve', 'provetta', 'identificazione', 'quarto', 'note', 'n_lattazioni', 'produzione_kg', 'gg_dal_parto', 'gg_al_parto', 'esami_codici', 'esami', 'fatturazione', 'luogo_prelievo']];
+  for (const i of invii) { const on = izsOn(i), ex = esamiSel(i, M); i.righe.forEach((r, k) => rows.push([f.nome, f.codice, fmtDate(v.date), fmtDate(i.data), matName(i.mat), on ? M[i.modulo].nome : '', k + 1, r.ident, r.q || '', r.note, r.latt, r.prod, r.ggp, r.gga,
+    on ? (i.modulo === 'latte' && r.esami ? r.esami : ex.map(e => e.c || e.t).join(' ')) : '', on ? ex.map(e => e.altro ? 'Altro: ' + (i.altro[M[i.modulo].esami.indexOf(e)] || '') : e.t).join(' | ') + (i.esamiTesto ? ' ' + i.esamiTesto : '') : '', on ? (i.fatt || {}).rs || '' : '', (i.prop || {}).luogo || ''])); }
+  return rows;
+}
 function sintesi(d) {
   if (!d.invii.length) return '';
   return 'Campioni: ' + d.invii.map(i => `${matName(i.mat)} ${i.righe.length}`).join(', ');
@@ -37,21 +46,19 @@ async function vHome(v, f) {
   $('#app').innerHTML = H(v, f, 'Campioni', '', 'visita/' + v.id) + `<main>
     ${S.settings.verb && S.settings.verb.nome ? '' : `<div class="note">Inserisci una volta i tuoi dati di verbalizzante: <button class="btn" onclick="go('${base(v)}/verb')">Dati verbalizzante</button></div>`}
     <div class="list">${d.invii.map(i => `<button class="card" onclick="go('${base(v)}/i/${i.id}')"><div class="ttl">${esc(matName(i.mat))}</div>
-      <div class="mut">${esc(M[i.modulo].nome)} · ${i.righe.length} campioni · ${(i.esami || []).length} esami</div></button>`).join('') || '<div class="empty">Nessun invio. Aggiungi i campioni prelevati.</div>'}</div>
+      <div class="mut">${i.righe.length} campioni · ${izsOn(i) ? esc(M[i.modulo].nome.split(' (')[0]) + ' IZSVe, ' + (i.esami || []).length + ' esami' : 'solo elenco'}</div></button>`).join('') || '<div class="empty">Nessun invio. Aggiungi i campioni prelevati.</div>'}</div>
     <button class="btn pri wide" id="add">+ Campioni</button>
     <div class="row" style="margin-top:10px"><button class="btn grow" id="csv">Esporta CSV</button><button class="btn grow" onclick="go('${base(v)}/verb')">Dati verbalizzante</button></div>
     <button class="btn wide" style="margin-top:10px" onclick="go('${base(v)}/pag')">Rubrica fatturazione</button></main>`;
   $('#add').onclick = async () => {
-    const m = await pick('Cosa hai prelevato?', MAT.map(x => [x[0], x[1] + ' → modulo ' + M[x[2]].nome.split(' (')[0]])); if (!m) return;
+    const m = await pick('Cosa prelevi?', MAT.map(x => [x[0], x[1]])); if (!m) return;
     const x = MAT.find(y => y[0] === m); const pf = (S.settings.propByFarm || {})[f.id] || {}; const pg = (S.settings.pagatori || []).find(x => x.id === pf.pagId);
     const prop = Object.assign({luogo: f.citta || '', on: f.titolare || f.nome || '', oc: f.citta || '', ot: f.telefono || '', istat: f.codice || ''}, (S.settings.propByFarm || {})[f.id] || {});
-    const inv = {id: uid(), fatt: pg ? structuredClone(pg) : {}, mat: m, modulo: x[2], data: v.date, matBox: x[3], allev: 'vacca da latte', specie: 'Bovino', eta: '', anam: '', urg: '', prop, esami: [], altro: {}, tipo: [], latte: {specie: 'Bovino', mic: '', mastite: ''}, modo: 'quarti', qsel: [...QQ], esamiTesto: '', righe: []};
+    const inv = {id: uid(), fatt: pg ? structuredClone(pg) : {}, mat: m, modulo: null, izs: false, data: v.date, matBox: x[3], allev: 'vacca da latte', specie: 'Bovino', eta: '', anam: '', urg: '', prop, esami: [], altro: {}, tipo: [], latte: {specie: 'Bovino', mic: '', mastite: ''}, modo: 'quarti', qsel: [...QQ], esamiTesto: '', righe: []};
     d.invii.push(inv); await persist(v); go(base(v) + '/i/' + inv.id);
   };
   $('#csv').onclick = () => {
-    const rows = [['azienda', 'codice_azienda', 'data_visita', 'data_prelievo', 'materiale', 'modulo_izsve', 'provetta', 'identificazione', 'quarto', 'note', 'n_lattazioni', 'produzione_kg', 'gg_dal_parto', 'gg_al_parto', 'esami_codici', 'esami', 'fatturazione', 'luogo_prelievo']];
-    for (const i of d.invii) { const ex = esamiSel(i, M); i.righe.forEach((r, k) => rows.push([f.nome, f.codice, fmtDate(v.date), fmtDate(i.data), matName(i.mat), M[i.modulo].nome, k + 1, r.ident, r.q === 'pool' ? 'pool' : r.q || '', r.note, r.latt, r.prod, r.ggp, r.gga,
-      (i.modulo === 'latte' && r.esami ? r.esami : ex.map(e => e.c || e.t).join(' ')), ex.map(e => e.altro ? 'Altro: ' + (i.altro[M[i.modulo].esami.indexOf(e)] || '') : e.t).join(' | ') + (i.esamiTesto ? ' ' + i.esamiTesto : ''), (i.fatt || {}).rs || '', (i.prop || {}).luogo || ''])); }
+    const rows = csvRows(f, v, d.invii, M);
     if (rows.length < 2) return toast('Niente da esportare');
     shareOrDownload('campioni_' + (f.codice || f.nome).replace(/[^\w-]+/g, '_') + '_' + v.date + '.csv', csvText(rows));
   };
@@ -81,14 +88,26 @@ function vPag(v, f, pid) {
 
 async function vInv(v, f, id) {
   const d = D(v); const inv = d.invii.find(x => x.id === id); if (!inv) return go(base(v));
-  const M = await mappa(), F = M[inv.modulo], ex = F.esami, sel = new Set(inv.esami); inv.modo ||= 'quarti';
+  const M = await mappa(); inv.modo ||= 'quarti'; const izs = izsOn(inv); const F = izs ? M[inv.modulo] : {esami: [], opz: {}, tab: {}}, ex = F.esami, sel = new Set(inv.esami);
   const groups = [...new Set(ex.map(e => e.g))]; const op = OPEN[inv.mat] || [];
-  const chim = inv.modulo === 'chim', lat = inv.modulo === 'latte', gen = inv.modulo === 'generico';
+  const chim = izs && inv.modulo === 'chim', lat = izs && inv.modulo === 'latte', gen = izs && inv.modulo === 'generico', latS = inv.mat === 'latte';
   const chips = (k, opts, cur, multi) => `<div class="chips" data-ch="${k}">${opts.map(o => `<button data-v="${esc(o)}" class="${(multi ? (cur || []).includes(o) : cur === o) ? 'on' : ''}">${esc(o)}</button>`).join('')}</div>`;
   const rowHtml = (r, k) => chim ? `<div class="rowc rowc6"><b>${k + 1}</b><input type="text" data-r="${k}:ident" value="${esc(r.ident || '')}" placeholder="ID / marca"><input type="text" inputmode="numeric" data-r="${k}:latt" value="${esc(r.latt || '')}" placeholder="N latt.">
-      <input type="text" inputmode="decimal" data-r="${k}:prod" value="${esc(r.prod || '')}" placeholder="kg/d"><input type="text" inputmode="numeric" data-r="${k}:ggp" value="${esc(r.ggp || '')}" placeholder="gg parto"><input type="text" inputmode="numeric" data-r="${k}:gga" value="${esc(r.gga || '')}" placeholder="gg al parto"><span class="pill">${esc(r.q || '')}</span></div>`
-    : `<div class="rowc"><b>${k + 1}</b><input type="text" data-r="${k}:ident" value="${esc(r.ident || '')}" placeholder="Identificazione"><input type="text" data-r="${k}:${lat ? 'esami' : 'note'}" value="${esc((lat ? r.esami : r.note) || '')}" placeholder="${lat ? 'N. esami (es. 1,6)' : 'Note'}"><span class="pill">${esc(r.q || '')}</span></div>`;
-  $('#app').innerHTML = H(v, f, matName(inv.mat), F.nome, base(v)) + `<main>
+      <input type="text" inputmode="decimal" data-r="${k}:prod" value="${esc(r.prod || '')}" placeholder="kg/d"><input type="text" inputmode="numeric" data-r="${k}:ggp" value="${esc(r.ggp || '')}" placeholder="gg parto"><input type="text" inputmode="numeric" data-r="${k}:gga" value="${esc(r.gga || '')}" placeholder="gg al parto">${r.q ? `<span class="pill">${esc(r.q)}</span>` : '<span></span>'}</div>`
+    : `<div class="rowc"><b>${k + 1}</b><input type="text" data-r="${k}:ident" value="${esc(r.ident || '')}" placeholder="Identificazione"><input type="text" data-r="${k}:${lat ? 'esami' : 'note'}" value="${esc((lat ? r.esami : r.note) || '')}" placeholder="${lat ? 'N. esami (es. 1,6)' : 'Note'}">${r.q ? `<span class="pill">${esc(r.q)}</span>` : '<span></span>'}</div>`;
+  $('#app').innerHTML = H(v, f, matName(inv.mat), izs ? F.nome : 'Elenco campioni', base(v)) + `<main>
+    <h2>Campionamento</h2><div class="card" style="border:2px solid var(--acc2)">
+      <div class="ttl" style="font-size:1.4rem">Provetta n. ${inv.righe.length + 1}${latS && inv.modo === 'quarti' ? ' - ' + (inv.righe.length + (inv.qsel || QQ).length) : ''}</div>
+      ${latS ? `<label class="f">Tipo di prelievo</label>${chips('modo', ['quarti', 'pool'], inv.modo)}
+        ${inv.modo === 'quarti' ? `<label class="f">Quarti di questa vacca (tocca per togliere un quarto)</label>${chips('qsel', QQ, inv.qsel || QQ, true)}` : ''}` : ''}
+      <label class="f">Identificazione animale</label><div class="row"><input type="text" id="qid" class="grow" style="flex:1;font-size:1.3rem" autocomplete="off" ${S.settings.qidAbc ? '' : 'inputmode="numeric" pattern="[0-9]*"'} placeholder="Matricola / marca auricolare"><button class="btn" id="qkb" aria-label="Cambia tastiera">${S.settings.qidAbc ? '123' : 'ABC'}</button></div>
+      <label class="f">Nota</label><input type="text" id="qnote" autocomplete="off" placeholder="Facoltativa">
+      <div class="row" style="margin-top:10px"><button class="btn pri grow" id="qadd" style="min-height:60px;font-size:1.15rem">Registra</button><button class="btn" id="qundo" ${inv.righe.length ? '' : 'disabled'}>Annulla ultimo</button></div></div>
+    <h2>Campioni (${inv.righe.length})</h2><div class="card">${inv.righe.map(rowHtml).join('') || '<div class="mut">Nessun campione</div>'}
+      ${izs && F.tab.max ? `<div class="mut" style="margin-top:6px">Il modulo ha ${F.tab.max} righe: oltre, il PDF aggiunge altre copie.</div>` : ''}</div>
+    <h2>Destinazione</h2><div class="card"><div class="row"><button class="btn grow" id="csv1">CSV di questi campioni</button>${izs ? `<button class="btn grow" id="izoff">Togli modulo IZSVe</button>` : `<button class="btn pri grow" id="izon">Prepara modulo IZSVe</button>`}</div>
+      ${izs ? `<div class="mut" style="margin-top:6px">Modulo: ${esc(F.nome)}. Compila i dati qui sotto.</div>` : '<div class="mut" style="margin-top:6px">Registra i campioni; il modulo IZSVe lo prepari solo se serve.</div>'}</div>
+    ${izs ? `
     <h2>Dati campione</h2><div class="card">
       <div class="g2"><div><label class="f">Data prelievo</label><input type="date" data-k="data" value="${esc(inv.data)}"></div>
       ${inv.modulo === 'bovini' || gen ? `<div><label class="f">Età</label><input type="text" data-k="eta" value="${esc(inv.eta)}"></div>` : chim ? `<div><label class="f">Specie</label><input type="text" data-k="specie" value="${esc(inv.specie)}"></div>` : '<div></div>'}</div>
@@ -99,15 +118,6 @@ async function vInv(v, f, id) {
       <label class="f">Campioni da mastite (anche entrambi)</label>${chips('l_mastite', ['Clinica', 'Subclinica'], [].concat(inv.latte.mastite || []), true)}<input type="text" data-l="mastNota" value="${esc(inv.latte.mastNota || '')}" placeholder="Nota mastite (facoltativa)" style="margin-top:6px">` : ''}
       ${F.anam ? `<label class="f">Anamnesi, sintomatologia, vaccinazioni</label><textarea data-k="anam">${esc(inv.anam)}</textarea>` : ''}
       ${inv.modulo === 'bovini' ? `<label class="f">Analisi urgenti</label><input type="text" data-k="urg" value="${esc(inv.urg)}">` : ''}</div>
-    <h2>Campionamento</h2><div class="card" style="border:2px solid var(--acc2)">
-      <div class="ttl" style="font-size:1.4rem">Provetta n. ${inv.righe.length + 1}${lat && inv.modo === 'quarti' ? ' - ' + (inv.righe.length + (inv.qsel || QQ).length) : ''}</div>
-      ${lat ? `<label class="f">Tipo di prelievo</label>${chips('modo', ['quarti', 'pool'], inv.modo)}
-        ${inv.modo === 'quarti' ? `<label class="f">Quarti di questa vacca (tocca per togliere un quarto)</label>${chips('qsel', QQ, inv.qsel || QQ, true)}` : ''}` : ''}
-      <label class="f">Identificazione animale</label><div class="row"><input type="text" id="qid" class="grow" style="flex:1;font-size:1.3rem" autocomplete="off" ${S.settings.qidAbc ? '' : 'inputmode="numeric" pattern="[0-9]*"'} placeholder="Matricola / marca auricolare"><button class="btn" id="qkb" aria-label="Cambia tastiera">${S.settings.qidAbc ? '123' : 'ABC'}</button></div>
-      <label class="f">Nota</label><input type="text" id="qnote" autocomplete="off" placeholder="Facoltativa">
-      <div class="row" style="margin-top:10px"><button class="btn pri grow" id="qadd" style="min-height:60px;font-size:1.15rem">Registra</button><button class="btn" id="qundo" ${inv.righe.length ? '' : 'disabled'}>Annulla ultimo</button></div></div>
-    <h2>Campioni (${inv.righe.length})</h2><div class="card">${inv.righe.map(rowHtml).join('') || '<div class="mut">Nessun campione</div>'}
-      ${F.tab.max ? `<div class="mut" style="margin-top:6px">Il modulo ha ${F.tab.max} righe: oltre, il PDF aggiunge altre copie.</div>` : ''}</div>
     <h2>Esami richiesti (${sel.size})</h2>${lat ? '<div class="mut">Nella colonna di ogni campione scrivi i numeri degli esami, oppure lascia vuoto per usare tutti quelli selezionati.</div>' : ''}
     ${gen ? `<div class="card"><textarea data-k="esamiTesto" placeholder="Esami richiesti">${esc(inv.esamiTesto)}</textarea></div>` : `<div class="card"><input type="text" id="flt" placeholder="Cerca esame (nome o codice)">
       ${groups.map(g => `<details class="cg" ${op.some(o => g.includes(o)) || ex.some((e, i) => e.g === g && sel.has(i)) ? 'open' : ''}><summary>${esc(g)}</summary>${ex.map((e, i) => e.g !== g ? '' : `<label data-t="${esc((e.t + ' ' + e.c).toLowerCase())}"><input type="checkbox" data-e="${i}" ${sel.has(i) ? 'checked' : ''}><span>${lat ? e.n + '. ' : ''}${esc(e.t)}${e.altro ? `<input type="text" data-alt="${i}" value="${esc(inv.altro[i] || '')}" placeholder="specifica" style="margin-top:4px">` : ''}</span></label>`).join('')}</details>`).join('')}</div>`}
@@ -115,11 +125,12 @@ async function vInv(v, f, id) {
       ${inv.fatt && inv.fatt.rs ? `<div class="mut" style="margin-top:6px">${esc([inv.fatt.rs, inv.fatt.fc, inv.fatt.piva && 'P.IVA ' + inv.fatt.piva].filter(Boolean).join(' · '))}</div>` : ''}</div>
     <h2>Proprietario e luogo prelievo</h2><details class="card"><summary class="mut">${esc(inv.prop.on || inv.prop.rs || 'Dati')} · tocca per modificare</summary>
       ${PF.map(([k, l]) => `<label class="f">${l}</label><input type="text" data-p="${k}" value="${esc(inv.prop[k] || '')}">`).join('')}</details>
-    <h2>Foto</h2><div class="card">${await mfPhotos(v, 'campioni', inv.id)}</div>
     <button class="btn pri wide" id="pdf">Modulo IZSVe compilato (PDF)</button>
+` : ''}
+    <h2>Foto</h2><div class="card">${await mfPhotos(v, 'campioni', inv.id)}</div>
     <button class="btn dan wide" style="margin-top:30px" id="del">Elimina questi campioni</button></main>`;
   const sv = () => persist(v);
-  $('#fsel').onchange = async ev => { const val = ev.target.value; if (val === '+') { const p = {id: uid(), rs: ''}; (S.settings.pagatori ||= []).push(p); await saveSettings(); return go(base(v) + '/pag/' + p.id); }
+  if ($('#fsel')) $('#fsel').onchange = async ev => { const val = ev.target.value; if (val === '+') { const p = {id: uid(), rs: ''}; (S.settings.pagatori ||= []).push(p); await saveSettings(); return go(base(v) + '/pag/' + p.id); }
     const p = (S.settings.pagatori || []).find(x => x.id === val); inv.fatt = p ? structuredClone(p) : {}; ((S.settings.propByFarm ||= {})[f.id] ||= {}).pagId = val; await saveSettings(); await sv(); vInv(v, f, id); };
   for (const el of document.querySelectorAll('[data-k]')) el.onchange = async () => { inv[el.dataset.k] = el.value.trim(); await sv(); toast(); };
   for (const el of document.querySelectorAll('[data-l]')) el.onchange = async () => { inv.latte[el.dataset.l] = el.value.trim(); await sv(); toast(); };
@@ -139,7 +150,7 @@ async function vInv(v, f, id) {
   if ($('#flt')) $('#flt').oninput = ev => { const q = ev.target.value.trim().toLowerCase();
     for (const dt of document.querySelectorAll('.cg')) { let n = 0; for (const l of dt.querySelectorAll('label[data-t]')) { const ok = !q || l.dataset.t.includes(q); l.style.display = ok ? '' : 'none'; if (ok) n++; } dt.style.display = n ? '' : 'none'; if (q) dt.open = true; } };
   const reg = async () => { const cow = $('#qid').value.trim(), note = $('#qnote').value.trim(); if (!cow && !note) { $('#qid').focus(); return toast('Scrivi l\'identificazione'); }
-    const g = uid(); const qs = lat && inv.modo === 'quarti' ? (inv.qsel || QQ) : [lat ? 'pool' : ''];
+    const g = uid(); const qs = latS && inv.modo === 'quarti' ? (inv.qsel || QQ) : [latS ? 'pool' : ''];
     for (const q of qs) inv.righe.push({id: uid(), g, ident: cow, q, note}); inv.qsel = [...QQ]; await sv(); await vInv(v, f, id); $('#qid').focus(); };
   $('#qkb').onclick = async () => { S.settings.qidAbc = !S.settings.qidAbc; await saveSettings(); const el = $('#qid');
     if (S.settings.qidAbc) { el.removeAttribute('inputmode'); el.removeAttribute('pattern'); } else { el.setAttribute('inputmode', 'numeric'); el.setAttribute('pattern', '[0-9]*'); }
@@ -148,7 +159,12 @@ async function vInv(v, f, id) {
   $('#qundo').onclick = async () => { const last = inv.righe[inv.righe.length - 1]; if (!last) return; const n = inv.righe.filter(r => r.g && r.g === last.g).length || 1;
     if (!await confirmBox(`Annullare l'ultimo animale (${esc(last.ident || '')}, ${n} provett${n > 1 ? 'e' : 'a'})?`, 'Annulla')) return; inv.righe.splice(inv.righe.length - n, n); await sv(); vInv(v, f, id); };
   mfWirePhotos(v, () => vInv(v, f, id));
-  $('#pdf').onclick = () => makePdf(v, f, inv).catch(e => { console.error(e); toast('Errore nel PDF: apri l\'app con la rete una volta'); });
+  $('#csv1').onclick = () => { if (!inv.righe.length) return toast('Nessun campione'); shareOrDownload('campioni_' + inv.mat + '_' + (f.codice || f.nome).replace(/[^\w-]+/g, '_') + '_' + v.date + '.csv', csvText(csvRows(f, v, [inv], M))); };
+  if ($('#izon')) $('#izon').onclick = async () => { const opts = (MAT.find(x => x[0] === inv.mat) || [, , ['generico']])[2];
+    const m = opts.length > 1 ? await pick('Quale modulo IZSVe?', opts.map(k => [k, M[k].nome + (inv.mat === 'sangue' ? (k === 'chim' ? ': profilo metabolico, chimica' : ': sierologia, agenti') : '')])) : opts[0]; if (!m) return;
+    if (inv.modulo !== m) { inv.esami = []; inv.altro = {}; } inv.modulo = m; inv.izs = true; await sv(); vInv(v, f, id); };
+  if ($('#izoff')) $('#izoff').onclick = async () => { inv.izs = false; await sv(); vInv(v, f, id); };
+  if ($('#pdf')) $('#pdf').onclick = () => makePdf(v, f, inv).catch(e => { console.error(e); toast('Errore nel PDF: apri l\'app con la rete una volta'); });
   $('#del').onclick = async () => { if (!await confirmBox('Eliminare questi campioni dalla visita?', 'Elimina')) return; d.invii = d.invii.filter(x => x.id !== id); await sv(); go(base(v)); };
 }
 

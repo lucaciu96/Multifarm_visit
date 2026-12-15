@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#1d3b2a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
-<title>Multifarm</title>
+<title>Moooltifarm</title>
 <style>
 :root{--bg:#f3f2ee;--card:#fff;--ink:#1b1b19;--mut:#5f5f5a;--line:#d6d4cc;--acc:#1d3b2a;--acc2:#2f6b4a;--bad:#b3261e;--badbg:#fbe9e7;--top:#2e7d32;--topbg:#e7f4e8;--warnbg:#fff4d6;--nabg:#ecebe6;--r:12px;--tap:56px}
 body.sun{--bg:#fff;--ink:#000;--mut:#222;--line:#000;--acc:#000;--acc2:#000;--tap:64px}
@@ -58,7 +58,7 @@ h2{font-size:.9rem;margin:20px 4px 4px;color:var(--mut);text-transform:uppercase
 <div class="saved" id="saved">Salvato</div>
 <script>
 'use strict';
-const APP_VERSION = '0.4.2';
+const APP_VERSION = '0.4.6';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -261,7 +261,7 @@ function viewHome() {
   const q = S.q.toLowerCase();
   const farms = S.farms.filter(f => !q || [f.nome, f.citta, f.codice, f.codiceApa, f.titolare].join(' ').toLowerCase().includes(q)).sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
   const open = S.visits.filter(v => !v.chiusa).sort((a, b) => b.date.localeCompare(a.date));
-  $('#app').innerHTML = topBar('Multifarm', 'Visite in azienda · v' + APP_VERSION, '', sunBtn + `<button class="tbtn" onclick="go('impostazioni')" aria-label="Impostazioni">&#9881;</button>`) + `<main>
+  $('#app').innerHTML = topBar('Moooltifarm', 'Visite in azienda · v' + APP_VERSION, '', sunBtn + `<button class="tbtn" onclick="go('impostazioni')" aria-label="Impostazioni">&#9881;</button>`) + `<main>
     ${S.noDb ? '<div class="note">Archivio del browser non disponibile: i dati restano solo finché la pagina è aperta.</div>' : ''}
     <input type="search" id="hq" placeholder="Cerca azienda, comune, codice..." value="${esc(S.q)}">
     ${open.length ? `<h2>Visite aperte</h2><div class="list">${open.map(v => { const f = farmById(v.farmId); return `<button class="card" onclick="go('visita/${v.id}')"><span class="pill open">aperta</span> <b>${esc(f ? f.nome : '?')}</b> <span class="mut">${esc(v.tipo)} del ${fmtDate(v.date)}</span></button>`; }).join('')}</div>` : ''}
@@ -404,12 +404,12 @@ function viewExport(farmId) {
 
 // ---------- impostazioni e backup visite
 function viewSettings() {
-  $('#app').innerHTML = topBar('Impostazioni', 'Multifarm v' + APP_VERSION, back('')) + `<main>
+  $('#app').innerHTML = topBar('Impostazioni', 'Moooltifarm v' + APP_VERSION, back('')) + `<main>
     <div class="card"><label class="sw"><span>Modalità sole (alto contrasto, testo grande)</span><input type="checkbox" id="s_sun" ${S.settings.sun ? 'checked' : ''}></label></div>
     <h2>Moduli</h2><div class="card">${MODULES.map(m => `<div class="sw"><span>${m.ic} <b>${m.nome}</b></span><span class="pill ${m.pronto ? 'done' : ''}">${m.pronto ? 'attivo' : 'in arrivo'}</span></div>`).join('')}</div>
     <h2>Liste di controllo</h2><div class="card"><p class="mut" style="margin-top:0">Crea e modifica le tue liste (es. SQNBA): sezioni, domande, tipo di risposta. Importa ed esporta da file.</p><button class="btn wide" onclick="go('liste')">Apri editor liste</button></div>
     <h2>Backup</h2><div class="card">
-      <p class="mut" style="margin-top:0">Aziende e valutazioni ClassyFarm sono già nel backup di ClassyFarm (Drive). Qui salvi le visite di Multifarm.</p>
+      <p class="mut" style="margin-top:0">Aziende e valutazioni ClassyFarm sono già nel backup di ClassyFarm (Drive). Qui salvi le visite di Moooltifarm.</p>
       <label class="sw"><span>Includi le foto (file più grande)</span><input type="checkbox" id="b_foto"></label>
       <div class="row" style="margin-top:10px"><button class="btn grow" id="b_save">Salva backup visite</button><label class="btn grow" style="display:flex;align-items:center;justify-content:center">Ripristina da file<input type="file" id="b_load" accept=".json,application/json" hidden></label></div>
       <a class="btn wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:10px" href="classyfarm/#backup">Backup ClassyFarm (Drive)</a></div>

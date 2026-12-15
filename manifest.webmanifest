@@ -1,6 +1,6 @@
 {
- "name": "Multifarm - Visite in azienda",
- "short_name": "Multifarm",
+ "name": "Moooltifarm - Visite in azienda",
+ "short_name": "Moooltifarm",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
